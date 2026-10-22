@@ -1,0 +1,7 @@
+google-genai
+openai
+fal-client
+httpx
+pillow
+python-dotenv
+pyyaml

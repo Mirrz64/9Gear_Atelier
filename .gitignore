@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+.venv/
+__pycache__/
+*.pyc
+
+# node / next
+node_modules/
+.next/
+
+# spike data: client photos and generated images stay out of git
+spikes/**/samples/*
+!spikes/**/samples/.gitkeep
+spikes/**/outputs/
+
+# os
+.DS_Store
+Thumbs.db
