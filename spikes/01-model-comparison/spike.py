@@ -5,7 +5,7 @@ Question this spike answers: which model best keeps the real space (walls, windo
 layout) while applying a style convincingly enough to show a client?
 
 Usage (Git Bash, from this folder):
-  python spike.py --image samples/living_room.jpg --mode interior --style traditional_british
+  python spike.py --image samples/living_room.jpg --mode interior --style traditional_british --room "living room"
   python spike.py --image samples/hall.jpg --mode event --style owambe_vibrant --models gemini openai
   python spike.py --image samples/living_room.jpg --mode interior --all-styles
   python spike.py --list-styles
@@ -46,11 +46,11 @@ def load_config() -> dict:
         return yaml.safe_load(f)
 
 
-def build_prompt(config: dict, mode: str, style_key: str) -> str:
+def build_prompt(config: dict, mode: str, style_key: str, room_type: str) -> str:
     mode_cfg = config["modes"][mode]
     style = mode_cfg["styles"][style_key]
     return mode_cfg["template"].format(
-        style_name=style["name"], style_details=style["details"]
+        style_name=style["name"], style_details=style["details"], room_type=room_type
     ).strip()
 
 
@@ -165,6 +165,8 @@ def main() -> int:
     parser.add_argument("--image", type=Path, help="Path to a room or venue photo")
     parser.add_argument("--mode", choices=["interior", "event"], default="interior")
     parser.add_argument("--style", help="Style key from styles.yaml")
+    parser.add_argument("--room", default="room",
+                        help='Room type for interior mode, e.g. bedroom, "living room", kitchen')
     parser.add_argument("--all-styles", action="store_true", help="Run every style in the mode")
     parser.add_argument("--models", nargs="+", choices=list(ADAPTERS), default=list(ADAPTERS))
     parser.add_argument("--list-styles", action="store_true")
@@ -195,7 +197,7 @@ def main() -> int:
 
     results = []
     for style_key in style_keys:
-        prompt = build_prompt(config, args.mode, style_key)
+        prompt = build_prompt(config, args.mode, style_key, args.room)
         for model_name in args.models:
             label = f"{style_key} / {model_name}"
             print(f"-> {label} ...", end=" ", flush=True)
@@ -205,11 +207,11 @@ def main() -> int:
                 seconds = round(time.perf_counter() - start, 1)
                 file_name = f"{style_key}__{model_name}.png"
                 out.save(run_dir / file_name)
-                results.append({"style": style_key, "model": model_name, "ok": True,
+                results.append({"style": style_key, "model": model_name, "room": args.room, "ok": True,
                                 "seconds": seconds, "file": file_name, "prompt": prompt})
                 print(f"done in {seconds}s")
             except Exception as exc:  # keep going so one failing model doesn't stop the run
-                results.append({"style": style_key, "model": model_name, "ok": False,
+                results.append({"style": style_key, "model": model_name, "room": args.room, "ok": False,
                                 "error": f"{type(exc).__name__}: {exc}", "prompt": prompt})
                 print(f"FAILED ({type(exc).__name__}: {exc})")
 

@@ -5,10 +5,14 @@
 modes:
   interior:
     template: |
-      Redesign this room in a {style_name} style. {style_details}
+      Redesign this {room_type} in a {style_name} style. {style_details}
+      The room must keep its function as a {room_type}, with the furniture that
+      function needs.
       Strict rules: keep the room's architecture exactly as it is: the same walls,
       windows, doors, ceiling height, floor area and camera angle. Do not move, add
-      or remove any window or door. Furniture must be realistically sized for the room.
+      or remove any window or door. Keep all light switches, sockets, vents and smoke
+      detectors in their exact positions, and do not place furniture that blocks them.
+      Furniture must be realistically sized for the room.
       Change only furniture, soft furnishings, wall finishes, flooring, lighting and decor.
       The result must look like a real photograph of a professionally designed room,
       with natural lighting.
@@ -39,7 +43,8 @@ modes:
     template: |
       Decorate this venue for a {style_name}. {style_details}
       Strict rules: keep the venue's architecture exactly as it is: the same walls,
-      columns, windows, doors, ceiling, floor and camera angle. Add only removable
+      columns, windows, doors, ceiling, floor and camera angle. Keep doors and fire
+      exits clear, and keep light switches, sockets and vents visible. Add only removable
       event decor such as draping, florals, table settings, chairs, centrepieces,
       lighting and a stage or backdrop. The decor must be realistic and achievable
       by a professional decorator. The result must look like a real event photograph.

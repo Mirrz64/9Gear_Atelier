@@ -1,0 +1,66 @@
+# Style presets for the model comparison spike.
+# Each mode has one prompt template; each style fills in {style_name} and {style_details}.
+# Edit freely: these presets are the start of the product's style library.
+
+modes:
+  interior:
+    template: |
+      Redesign this {room_type} in a {style_name} style. {style_details}
+      The room must keep its function as a {room_type}, with the furniture that
+      function needs.
+      Strict rules: keep the room's architecture exactly as it is: the same walls,
+      windows, doors, ceiling height, floor area and camera angle. Do not move, add
+      or remove any window or door. Keep all light switches, sockets, vents and smoke
+      detectors in their exact positions, and do not place furniture that blocks them.
+      Furniture must be realistically sized for the room.
+      Change only furniture, soft furnishings, wall finishes, flooring, lighting and decor.
+      The result must look like a real photograph of a professionally designed room,
+      with natural lighting.
+    styles:
+      modern:
+        name: Modern
+        details: Clean lines, neutral palette with one accent colour, low-profile furniture, matte black or brushed metal fixtures, uncluttered surfaces.
+      contemporary:
+        name: Contemporary
+        details: Current-season trends, soft curves, warm neutrals, mixed textures such as boucle and oak, statement lighting.
+      traditional_british:
+        name: Traditional British
+        details: Panelled or wallpapered walls, rolled-arm sofa, chintz or tartan fabrics, antique wood furniture, brass lamps, framed artwork, layered rugs.
+      classical:
+        name: Classical
+        details: Symmetry, ornate mouldings, columns or pilasters as decoration, crystal chandelier, rich fabrics, gilded mirrors.
+      modern_viking:
+        name: Modern Viking
+        details: Nordic-inspired, dark stained timber, natural stone, sheepskin and wool throws, iron accents, muted earthy palette, warm candle-like lighting.
+      roman:
+        name: Roman
+        details: Terracotta and marble tones, arches, frescoes or mural accents, mosaic details, classical busts, linen drapery.
+      light_remodel:
+        name: Light Remodel
+        details: Keep the current furniture layout and main pieces. Refresh only the paint colour, cushions, curtains, lighting and accessories.
+
+  event:
+    template: |
+      Decorate this venue for a {style_name}. {style_details}
+      Strict rules: keep the venue's architecture exactly as it is: the same walls,
+      columns, windows, doors, ceiling, floor and camera angle. Keep doors and fire
+      exits clear, and keep light switches, sockets and vents visible. Add only removable
+      event decor such as draping, florals, table settings, chairs, centrepieces,
+      lighting and a stage or backdrop. The decor must be realistic and achievable
+      by a professional decorator. The result must look like a real event photograph.
+    styles:
+      wedding_classic_gold:
+        name: classic wedding reception
+        details: White and gold palette, ceiling draping, tall floral centrepieces, gold chiavari chairs, warm uplighting, head table with floral backdrop.
+      owambe_vibrant:
+        name: Nigerian owambe celebration
+        details: Bold colours matched to the celebrant's aso-ebi, generous draping, a stage with a statement backdrop, round tables with rich linens, bright festive lighting.
+      birthday_modern:
+        name: modern adult birthday party
+        details: Balloon installation, neon sign, a dessert table, lounge seating area, a coordinated palette of three colours.
+      corporate_minimal:
+        name: corporate gala dinner
+        details: Navy and silver palette, branded stage backdrop, clean linen tables, low centrepieces so guests can see each other, professional stage lighting.
+      garden_romantic:
+        name: romantic garden-themed event
+        details: Greenery walls, hanging florals, fairy lights, wooden cross-back chairs, blush and sage palette.

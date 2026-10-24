@@ -1,32 +1,46 @@
-# decor-ai
+# 9Gear Atelier
 
-AI design tool for interior designers and event decorators: upload a photo,
-floor plan or scan of a space and get styled designs, mood boards and,
-later, 3D walkthroughs.
+AI design tool for interior designers and event decorators, by 9Gear Tech.
+Upload a photo of a room or venue, pick a style, and get a designed version
+that keeps the real space intact.
 
 ## Repo layout
 
 | Folder | What lives there |
 | --- | --- |
-| `apps/web` | Next.js frontend (later) |
-| `apps/api` | FastAPI backend (later) |
-| `packages/engine` | Shared Python engine: model router, prompts, vision |
+| `packages/engine` | Python design engine: style library, image prep, model router |
+| `apps/api` | FastAPI backend that exposes the engine over HTTP |
+| `apps/web` | Next.js frontend (next) |
 | `spikes/` | Throwaway experiments that answer one question each |
-| `docs/decisions` | Short notes on key decisions and why |
+| `docs/decisions` | Short records of key decisions and why |
 
-## Spike 01: model comparison
+## Run the API locally (Git Bash on Windows)
 
-Which image-editing model keeps the real space intact while applying a style well?
+From the repo root:
 
 ```bash
-cd spikes/01-model-comparison
 python -m venv .venv
-source .venv/Scripts/activate      # Git Bash on Windows
+source .venv/Scripts/activate
+cd apps/api
 pip install -r requirements.txt
-cp .env.example .env               # then add your API keys
-python spike.py --list-styles
-python spike.py --image samples/your_room.jpg --mode interior --style modern_viking
+cp .env.example .env          # then add your API keys
+pytest                        # API tests (no API calls, no cost)
+(cd ../../packages/engine && pytest)   # engine tests
+uvicorn app.main:app --reload
 ```
 
-Put test photos in `samples/` (git-ignored). Open `outputs/<run>/compare.html`
-to compare results and score them.
+Open http://127.0.0.1:8000/docs, expand `POST /designs`, click
+**Try it out**, upload a photo, fill in mode, style and room, and execute.
+The response includes `image_url`; open `http://127.0.0.1:8000` plus that
+path to see the design.
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Health check |
+| GET | `/styles` | All styles for both modes |
+| POST | `/designs` | Upload a photo and generate a design |
+| GET | `/designs/{id}` | Fetch a previous design's details |
+
+The style library lives in `packages/engine/src/atelier_engine/styles.yaml`.

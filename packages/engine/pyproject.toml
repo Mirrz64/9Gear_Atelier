@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atelier-engine"
+version = "0.1.0"
+description = "9Gear Atelier design engine: style library, image preparation and model routing"
+requires-python = ">=3.11"
+dependencies = ["pillow", "pyyaml"]
+
+[project.optional-dependencies]
+openai = ["openai"]
+gemini = ["google-genai"]
+fal = ["fal-client", "httpx"]
+all = ["openai", "google-genai", "fal-client", "httpx"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+atelier_engine = ["styles.yaml"]
