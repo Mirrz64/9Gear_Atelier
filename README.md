@@ -10,7 +10,7 @@ that keeps the real space intact.
 | --- | --- |
 | `packages/engine` | Python design engine: style library, image prep, model router |
 | `apps/api` | FastAPI backend that exposes the engine over HTTP |
-| `apps/web` | Next.js frontend (next) |
+| `apps/web` | Next.js frontend: upload, style picker, before/after |
 | `spikes/` | Throwaway experiments that answer one question each |
 | `docs/decisions` | Short records of key decisions and why |
 
@@ -44,3 +44,16 @@ path to see the design.
 | GET | `/designs/{id}` | Fetch a previous design's details |
 
 The style library lives in `packages/engine/src/atelier_engine/styles.yaml`.
+
+## Run the web app locally
+
+Needs Node.js 20 or newer. Keep the API running in one terminal, then in a second:
+
+```bash
+cd apps/web
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+Open http://localhost:3000.

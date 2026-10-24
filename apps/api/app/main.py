@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from atelier_engine import (
@@ -36,7 +37,7 @@ DESIGN_ID = re.compile(r"^[0-9a-f]{32}$")
 app = FastAPI(title="9Gear Atelier API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in os.getenv("ATELIER_CORS_ORIGINS", "http://localhost:3000").split(",")],
+    allow_origins=[o.strip() for o in os.getenv("ATELIER_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -53,6 +54,11 @@ def get_router() -> ModelRouter:
         return _router_from_env()
     except NoProvidersConfigured as exc:
         raise HTTPException(503, f"No image providers configured: {exc}") from exc
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/docs")
 
 
 @app.get("/health")
