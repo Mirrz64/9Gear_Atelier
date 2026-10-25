@@ -1,11 +1,16 @@
-# Style presets for the model comparison spike.
-# Each mode has one prompt template; each style fills in {style_name} and {style_details}.
-# Edit freely: these presets are the start of the product's style library.
+# 9Gear Atelier style library.
+# Each mode has one prompt template. Placeholders:
+#   {room_type} {style_name} {style_details}  the chosen style
+#   {colour_line}     palette instruction (auto, preset or custom)
+#   {variation_line}  nudges each option in a batch to differ
+# Each style has a name, a group (used to filter the picker) and details.
 
 modes:
   interior:
+    groups: [Modern and minimal, Classic and traditional, Natural and relaxed, Global and cultural, Bold and glamorous, Updates]
     template: |
       Redesign this {room_type} in a {style_name} style. {style_details}
+      {colour_line}
       The room must keep its function as a {room_type}, with the furniture that
       function needs.
       Strict rules: keep the room's architecture exactly as it is: the same walls,
@@ -14,56 +19,185 @@ modes:
       detectors in their exact positions, and do not place furniture that blocks them.
       Furniture must be realistically sized for the room.
       Change only furniture, soft furnishings, wall finishes, flooring, lighting and decor.
+      {variation_line}
       The result must look like a real photograph of a professionally designed room,
       with natural lighting.
     styles:
       modern:
         name: Modern
+        group: Modern and minimal
         details: Clean lines, neutral palette with one accent colour, low-profile furniture, matte black or brushed metal fixtures, uncluttered surfaces.
       contemporary:
         name: Contemporary
+        group: Modern and minimal
         details: Current-season trends, soft curves, warm neutrals, mixed textures such as boucle and oak, statement lighting.
+      minimalist:
+        name: Minimalist
+        group: Modern and minimal
+        details: Very few pieces, hidden storage, calm tonal palette, clear floor space, one or two sculptural objects, soft diffused light.
+      scandinavian:
+        name: Scandinavian
+        group: Modern and minimal
+        details: Pale wood floors, white and soft grey walls, simple functional furniture, wool and linen textiles, plenty of natural light, a few green plants.
+      japandi:
+        name: Japandi
+        group: Modern and minimal
+        details: Japanese and Scandinavian blend, low furniture, light oak and dark wood contrast, paper lanterns, muted earthy tones, handmade ceramics.
+      industrial:
+        name: Industrial
+        group: Modern and minimal
+        details: Exposed brick or concrete finish, black metal frames, reclaimed wood, leather seating, Edison bulb pendants, open shelving.
+      mid_century_modern:
+        name: Mid-Century Modern
+        group: Modern and minimal
+        details: Tapered legs, walnut and teak, organic curves, mustard, teal and burnt orange accents, sunburst mirror, graphic prints.
       traditional_british:
         name: Traditional British
+        group: Classic and traditional
         details: Panelled or wallpapered walls, rolled-arm sofa, chintz or tartan fabrics, antique wood furniture, brass lamps, framed artwork, layered rugs.
       classical:
         name: Classical
+        group: Classic and traditional
         details: Symmetry, ornate mouldings, columns or pilasters as decoration, crystal chandelier, rich fabrics, gilded mirrors.
-      modern_viking:
-        name: Modern Viking
-        details: Nordic-inspired, dark stained timber, natural stone, sheepskin and wool throws, iron accents, muted earthy palette, warm candle-like lighting.
+      georgian:
+        name: Georgian
+        group: Classic and traditional
+        details: Elegant proportions, dado rails and panelling, sash-window curtains with swags, mahogany furniture, muted heritage colours, symmetrical arrangement.
+      victorian:
+        name: Victorian
+        group: Classic and traditional
+        details: Deep jewel tones, patterned wallpaper, carved dark wood, velvet upholstery, fringed lampshades, gallery walls of framed pictures.
+      french_country:
+        name: French Country
+        group: Classic and traditional
+        details: Distressed painted furniture, toile and gingham fabrics, linen, wrought iron, lavender and soft blue tones, rustic wooden beams.
       roman:
         name: Roman
+        group: Classic and traditional
         details: Terracotta and marble tones, arches, frescoes or mural accents, mosaic details, classical busts, linen drapery.
+      modern_viking:
+        name: Modern Viking
+        group: Natural and relaxed
+        details: Nordic-inspired, dark stained timber, natural stone, sheepskin and wool throws, iron accents, muted earthy palette, warm candle-like lighting.
+      coastal:
+        name: Coastal
+        group: Natural and relaxed
+        details: White and sandy tones with soft blues, slipcovered sofas, rattan and driftwood, striped textiles, airy sheer curtains.
+      farmhouse:
+        name: Modern Farmhouse
+        group: Natural and relaxed
+        details: Shiplap or tongue-and-groove walls, rustic wood table, black hardware, neutral linens, vintage finds, woven baskets.
+      bohemian:
+        name: Bohemian
+        group: Natural and relaxed
+        details: Layered patterned rugs and textiles, macrame, rattan, floor cushions, many plants, warm eclectic mix of colours and global pieces.
+      afro_contemporary:
+        name: Afro-Contemporary
+        group: Global and cultural
+        details: Modern African design, mudcloth and kente-inspired textiles, carved wood stools, woven baskets and wall plates, earthy terracotta, ochre and black, contemporary African art.
+      moroccan:
+        name: Moroccan
+        group: Global and cultural
+        details: Zellige tiles, carved wood and brass lanterns, arched details, low seating with rich cushions, kilim rugs, deep blue, saffron and terracotta.
+      mediterranean:
+        name: Mediterranean
+        group: Global and cultural
+        details: Lime-washed walls, terracotta floors, wrought iron, olive wood, blue and white ceramics, linen, sun-bleached textures.
+      art_deco:
+        name: Art Deco
+        group: Bold and glamorous
+        details: Geometric patterns, fan and sunburst motifs, velvet in jewel tones, black lacquer, mirrored surfaces, brass and gold accents.
+      hollywood_regency:
+        name: Hollywood Regency
+        group: Bold and glamorous
+        details: High-gloss finishes, tufted velvet, mirrored furniture, bold contrasting colours, gold accents, dramatic chandeliers.
+      luxury_modern:
+        name: Luxury Modern
+        group: Bold and glamorous
+        details: Marble surfaces, bespoke upholstery, layered statement lighting, rich neutral palette with gold or bronze, hotel-suite polish.
+      maximalist:
+        name: Maximalist
+        group: Bold and glamorous
+        details: Bold colours and patterns layered together, gallery walls, collected objects, statement wallpaper, mixed eras with confidence.
       light_remodel:
         name: Light Remodel
+        group: Updates
         details: Keep the current furniture layout and main pieces. Refresh only the paint colour, cushions, curtains, lighting and accessories.
 
   event:
+    groups: [Weddings and engagements, Celebrations, Corporate, Seasonal and themed]
     template: |
       Decorate this venue for a {style_name}. {style_details}
+      {colour_line}
       Strict rules: keep the venue's architecture exactly as it is: the same walls,
       columns, windows, doors, ceiling, floor and camera angle. Keep doors and fire
       exits clear, and keep light switches, sockets and vents visible. Add only removable
       event decor such as draping, florals, table settings, chairs, centrepieces,
       lighting and a stage or backdrop. The decor must be realistic and achievable
-      by a professional decorator. The result must look like a real event photograph.
+      by a professional decorator.
+      {variation_line}
+      The result must look like a real event photograph.
     styles:
       wedding_classic_gold:
         name: classic wedding reception
+        group: Weddings and engagements
         details: White and gold palette, ceiling draping, tall floral centrepieces, gold chiavari chairs, warm uplighting, head table with floral backdrop.
+      wedding_all_white:
+        name: luxury all-white wedding
+        group: Weddings and engagements
+        details: White florals everywhere, white draping, crystal chandeliers, mirrored or glass tables, white chairs, soft warm lighting.
+      traditional_engagement:
+        name: Nigerian traditional engagement
+        group: Weddings and engagements
+        details: Rich colours matched to the families' aso-ebi, a decorated stage with throne-style seating for the couple, fabric draping, traditional calabashes and baskets, generous floral arrangements.
+      garden_romantic:
+        name: romantic garden-themed event
+        group: Weddings and engagements
+        details: Greenery walls, hanging florals, fairy lights, wooden cross-back chairs, blush and sage palette.
+      rustic_wedding:
+        name: rustic wedding
+        group: Weddings and engagements
+        details: Wooden trestle tables, hessian and lace runners, wildflowers in jars, festoon lights, cross-back chairs, wooden signage.
       owambe_vibrant:
         name: Nigerian owambe celebration
+        group: Celebrations
         details: Bold colours matched to the celebrant's aso-ebi, generous draping, a stage with a statement backdrop, round tables with rich linens, bright festive lighting.
       birthday_modern:
         name: modern adult birthday party
+        group: Celebrations
         details: Balloon installation, neon sign, a dessert table, lounge seating area, a coordinated palette of three colours.
+      kids_party:
+        name: children's birthday party
+        group: Celebrations
+        details: Playful balloon arches, a themed backdrop, small tables and chairs for children, a cake and sweets table, bright cheerful colours.
+      baby_shower:
+        name: baby shower
+        group: Celebrations
+        details: Soft pastel palette, balloon garland, floral arrangements, a welcome sign, a gift table and a dessert table.
+      naming_ceremony:
+        name: naming ceremony
+        group: Celebrations
+        details: Elegant soft draping, floral arrangements, a decorated area for the parents and baby, warm welcoming lighting.
       corporate_minimal:
         name: corporate gala dinner
+        group: Corporate
         details: Navy and silver palette, branded stage backdrop, clean linen tables, low centrepieces so guests can see each other, professional stage lighting.
-      garden_romantic:
-        name: romantic garden-themed event
-        details: Greenery walls, hanging florals, fairy lights, wooden cross-back chairs, blush and sage palette.
+      conference:
+        name: conference or seminar
+        group: Corporate
+        details: Theatre or classroom seating, a stage with lectern and screen, branded backdrop, clean registration area, neat professional lighting.
+      product_launch:
+        name: product launch
+        group: Corporate
+        details: Bold branded backdrop, a reveal stage, cocktail tables, dramatic lighting, a photo wall for guests.
+      gatsby_glam:
+        name: 1920s Gatsby-style party
+        group: Seasonal and themed
+        details: Black and gold Art Deco styling, feathers and pearls, champagne towers, geometric backdrops, warm glamorous lighting.
+      christmas_party:
+        name: Christmas party
+        group: Seasonal and themed
+        details: Christmas trees, garlands, warm fairy lights, red, green and gold accents, festive table settings.
 
 # Used when a user asks for one specific change to a design they already have.
 refine:

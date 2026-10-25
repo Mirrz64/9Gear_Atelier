@@ -63,3 +63,39 @@ def test_refine_edits_the_current_design():
     assert result.original is current
     assert "add a chandelier" in provider.calls[0]
     assert "dining room" in provider.calls[0]
+
+
+def test_two_options_are_generated_with_different_prompts(photo):
+    from atelier_engine import generate_designs
+    provider = FakeProvider("primary")
+    batch = generate_designs(photo, "interior", "japandi", "bedroom", ModelRouter([provider]),
+                             count=2, palette="sage_cream")
+    assert [d.variant for d in batch.designs] == [1, 2]
+    assert len(provider.calls) == 2
+    assert provider.calls[0] != provider.calls[1]
+    assert all(d.palette == "Sage and cream" for d in batch.designs)
+
+
+def test_partial_failure_keeps_successful_options(photo):
+    from atelier_engine import generate_designs
+
+    class Flaky(FakeProvider):
+        def edit(self, image, prompt):
+            if "clearly different take" in prompt:
+                from atelier_engine.providers import ProviderError
+                raise ProviderError("busy")
+            return super().edit(image, prompt)
+
+    batch = generate_designs(photo, "event", "owambe_vibrant", None, ModelRouter([Flaky("flaky")]), count=2)
+    assert len(batch.designs) == 1 and len(batch.failed) == 1
+
+
+def test_option_count_and_palette_checked_before_spending(photo):
+    from atelier_engine import InvalidPalette, InvalidVariations, generate_designs
+    provider = FakeProvider()
+    with pytest.raises(InvalidVariations):
+        generate_designs(photo, "interior", "modern", "bedroom", ModelRouter([provider]), count=4)
+    with pytest.raises(InvalidPalette):
+        generate_designs(photo, "interior", "modern", "bedroom", ModelRouter([provider]),
+                         palette="custom", colours="not-a-colour")
+    assert provider.calls == []

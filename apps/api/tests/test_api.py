@@ -35,8 +35,13 @@ def client():
 
 
 def post(client, **form):
-    data = {"mode": "interior", "style": "modern", "room": "bedroom", **form}
+    data = {"mode": "interior", "style": "modern", "room": "bedroom", "variations": "1", **form}
     return client.post("/designs", data=data, files={"image": ("room.jpg", jpeg(), "image/jpeg")})
+
+
+def first(response):
+    assert response.status_code == 201, response.text
+    return response.json()["designs"][0]
 
 
 def test_health_and_styles(client):
@@ -48,9 +53,7 @@ def test_health_and_styles(client):
 
 def test_create_and_fetch_design(client):
     c, provider = client
-    r = post(c)
-    assert r.status_code == 201, r.text
-    body = r.json()
+    body = first(post(c))
     assert body["provider"] == "fake" and body["room"] == "bedroom"
     assert "prompt" not in body
     assert c.get(body["image_url"]).status_code == 200
@@ -88,7 +91,7 @@ def test_unknown_design_id(client):
 
 def test_refine_creates_child_design(client):
     c, provider = client
-    parent = post(c).json()
+    parent = first(post(c))
     r = c.post(f"/designs/{parent['id']}/refine", data={"instruction": "make the sofa emerald green"})
     assert r.status_code == 201, r.text
     child = r.json()
@@ -102,7 +105,7 @@ def test_refine_creates_child_design(client):
 
 def test_refine_rejects_bad_requests(client):
     c, provider = client
-    parent = post(c).json()
+    parent = first(post(c))
     assert c.post(f"/designs/{parent['id']}/refine", data={"instruction": "  "}).status_code == 422
     assert c.post("/designs/" + "0" * 32 + "/refine", data={"instruction": "add a rug"}).status_code == 404
     assert c.post("/designs/nope/refine", data={"instruction": "add a rug"}).status_code == 404
@@ -133,11 +136,11 @@ def test_items_are_listed_and_cached(client):
     c, _ = client
     analyst = FakeAnalyst()
     app.dependency_overrides[get_analyst] = lambda: analyst
-    design = post(c).json()
+    design = first(post(c))
 
-    first = c.post(f"/designs/{design['id']}/items")
-    assert first.status_code == 200, first.text
-    body = first.json()
+    first_call = c.post(f"/designs/{design['id']}/items")
+    assert first_call.status_code == 200, first_call.text
+    body = first_call.json()
     assert body["design_id"] == design["id"]
     assert [i["name"] for i in body["items"]] == ["Upholstered bed", "Bedside lamp"]
 
@@ -151,7 +154,7 @@ def test_items_errors(client):
     from app.main import get_analyst
     c, _ = client
     app.dependency_overrides[get_analyst] = lambda: FakeAnalyst(fail=True)
-    design = post(c).json()
+    design = first(post(c))
     assert c.post(f"/designs/{design['id']}/items").status_code == 502
     assert c.post("/designs/" + "0" * 32 + "/items").status_code == 404
 
@@ -177,7 +180,7 @@ def test_walkthrough_runs_and_is_reused(client):
     c, _ = client
     video = FakeVideo()
     app.dependency_overrides[get_video_provider] = lambda: video
-    design = post(c).json()
+    design = first(post(c))
 
     assert c.get(f"/designs/{design['id']}/walkthrough").json()["status"] == "none"
     started = c.post(f"/designs/{design['id']}/walkthrough")
@@ -197,9 +200,49 @@ def test_walkthrough_failure_is_reported(client):
     from app.main import get_video_provider
     c, _ = client
     app.dependency_overrides[get_video_provider] = lambda: FakeVideo(fail=True)
-    design = post(c).json()
+    design = first(post(c))
     c.post(f"/designs/{design['id']}/walkthrough")
     status = c.get(f"/designs/{design['id']}/walkthrough").json()
     assert status["status"] == "failed"
     assert "video service down" not in status["error"]
     assert c.post("/designs/" + "0" * 32 + "/walkthrough").status_code == 404
+
+
+def test_two_options_by_default_with_palette(client):
+    c, provider = client
+    r = c.post(
+        "/designs",
+        data={"mode": "interior", "style": "japandi", "room": "bedroom", "palette": "sage_cream"},
+        files={"image": ("room.jpg", jpeg(), "image/jpeg")},
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert len(body["designs"]) == 2 and body["failed"] == 0
+    assert [d["variant"] for d in body["designs"]] == [1, 2]
+    assert {d["batch_id"] for d in body["designs"]} == {body["batch_id"]}
+    assert all(d["palette"] == "Sage and cream" for d in body["designs"])
+    assert provider.calls == 2
+
+
+def test_custom_colours_and_validation(client):
+    c, provider = client
+    ok = first(post(c, palette="custom", colours="#1F2A44,#C8A55A"))
+    assert ok["palette"] == "Custom: #1F2A44, #C8A55A"
+    refined = c.post(f"/designs/{ok['id']}/refine", data={"instruction": "add a rug"}).json()
+    assert refined["palette"] == ok["palette"]
+    calls = provider.calls
+    assert post(c, palette="custom", colours="").status_code == 422
+    assert post(c, palette="custom", colours="blue").status_code == 422
+    assert post(c, palette="rainbow").status_code == 422
+    assert post(c, variations="4").status_code == 422
+    assert post(c, variations="0").status_code == 422
+    assert provider.calls == calls
+
+
+def test_styles_have_groups_and_palettes_listed(client):
+    c, _ = client
+    styles = c.get("/styles").json()
+    assert len(styles["interior"]) >= 20 and all(s["group"] for s in styles["interior"])
+    palettes = c.get("/palettes").json()
+    assert any(p["key"] == "navy_gold" for p in palettes)
+    assert all(len(p["colours"]) == 3 for p in palettes)

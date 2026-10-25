@@ -1,6 +1,10 @@
 """9Gear Atelier design engine."""
 
-from .designer import DesignResult, generate_design, refine_design, validate_request
+from .colours import AUTO, CUSTOM, PRESETS, InvalidPalette, Palette, list_palettes, palette_instruction
+from .designer import (
+    DesignBatch, DesignResult, InvalidVariations, check_variations, generate_design, generate_designs,
+    refine_design, validate_request,
+)
 from .images import InvalidImage, load_image, to_png_bytes
 from .inventory import (
     CATEGORIES, Analyst, Inventory, InventoryError, Item, build_inventory_prompt, list_items,
@@ -13,10 +17,14 @@ from .video import (
 from .router import AllProvidersFailed, Attempt, ModelRouter, NoProvidersConfigured
 from .styles import (
     MAX_INSTRUCTION_CHARS, MODES, InvalidInstruction, InvalidRoomType, Style, StyleNotFound,
-    build_prompt, build_refine_prompt, clean_instruction, get_style, list_styles,
+    MAX_VARIATIONS, build_prompt, build_refine_prompt, clean_instruction, get_style, list_groups,
+    list_styles,
 )
 
 __all__ = [
+    "AUTO", "CUSTOM", "DesignBatch", "InvalidPalette", "InvalidVariations", "MAX_VARIATIONS",
+    "PRESETS", "Palette", "check_variations", "generate_designs", "list_groups", "list_palettes",
+    "palette_instruction",
     "VideoProvider", "WalkthroughError", "WalkthroughResult", "build_walkthrough_prompt",
     "make_walkthrough",
     "Analyst", "CATEGORIES", "Inventory", "InventoryError", "Item", "build_inventory_prompt",

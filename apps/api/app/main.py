@@ -22,10 +22,12 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from atelier_engine import (
-    MODES, AllProvidersFailed, Analyst, DesignResult, InvalidImage, InvalidInstruction,
-    InvalidRoomType, InventoryError, ModelRouter, NoProvidersConfigured, ProviderError,
-    ProviderNotConfigured, StyleNotFound, clean_instruction, generate_design, list_items,
-    list_styles, load_image, make_walkthrough, refine_design, validate_request,
+    MAX_VARIATIONS, MODES, AllProvidersFailed, Analyst, DesignResult, InvalidImage,
+    InvalidInstruction, InvalidPalette, InvalidRoomType, InvalidVariations, InventoryError,
+    ModelRouter, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound,
+    check_variations, clean_instruction, generate_designs, list_groups, list_items,
+    list_palettes, list_styles, load_image, make_walkthrough, palette_instruction, refine_design,
+    validate_request,
 )
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
 from atelier_engine.video import VideoProvider
@@ -90,7 +92,7 @@ def root():
     return RedirectResponse("/docs")
 
 
-def _save(result: DesignResult, parent_id: str | None = None) -> dict:
+def _save(result: DesignResult, parent_id: str | None = None, batch_id: str | None = None) -> dict:
     """Store the before/after images and details, and return the public record."""
     design_id = uuid.uuid4().hex
     folder = STORAGE_DIR / design_id
@@ -103,6 +105,9 @@ def _save(result: DesignResult, parent_id: str | None = None) -> dict:
         "kind": "refine" if parent_id else "style",
         "parent_id": parent_id,
         "instruction": result.instruction,
+        "batch_id": batch_id,
+        "variant": result.variant if not parent_id else None,
+        "palette": result.palette,
         "mode": result.mode,
         "style": result.style,
         "room": result.room_type,
@@ -134,10 +139,24 @@ def health():
 
 @app.get("/styles")
 def styles():
+    """Styles per mode, listed in group order. Each style carries its group name."""
     return {
-        mode: [{"key": s.key, "name": s.name, "details": s.details} for s in list_styles(mode)]
+        mode: [
+            {"key": s.key, "name": s.name, "details": s.details, "group": s.group}
+            for group in list_groups(mode)
+            for s in list_styles(mode)
+            if s.group == group
+        ]
         for mode in MODES
     }
+
+
+@app.get("/palettes")
+def palettes():
+    return [
+        {"key": p.key, "name": p.name, "colours": [{"name": n, "hex": h} for n, h in p.colours]}
+        for p in list_palettes()
+    ]
 
 
 @app.post("/designs", status_code=201)
@@ -146,11 +165,17 @@ async def create_design(
     mode: str = Form(..., description="interior or event"),
     style: str = Form(..., description="Style key from GET /styles"),
     room: str = Form("room", description="Room type for interior mode, e.g. bedroom"),
+    variations: int = Form(2, description=f"Number of different options, 1 to {MAX_VARIATIONS}"),
+    palette: str = Form("auto", description="auto, custom, or a palette key from GET /palettes"),
+    colours: str = Form("", description="For a custom palette: up to 3 hex codes, e.g. #1F2A44,#C8A55A"),
     router: ModelRouter = Depends(get_router),
 ):
+    # check every choice before reading the upload or spending money
     try:
         room = validate_request(mode, style, room)
-    except (StyleNotFound, InvalidRoomType) as exc:
+        check_variations(variations)
+        palette_instruction(palette, colours)
+    except (StyleNotFound, InvalidRoomType, InvalidVariations, InvalidPalette) as exc:
         raise HTTPException(422, str(exc)) from exc
 
     data = await image.read(MAX_UPLOAD_BYTES + 1)
@@ -158,14 +183,21 @@ async def create_design(
         raise HTTPException(413, f"Image is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
 
     try:
-        # model calls block for 10-40s, so run them off the event loop
-        result = await run_in_threadpool(generate_design, data, mode, style, room, router)
+        # options are generated in parallel; model calls block, so run them off the event loop
+        batch = await run_in_threadpool(
+            generate_designs, data, mode, style, room, router, variations, palette, colours
+        )
     except InvalidImage as exc:
         raise HTTPException(422, str(exc)) from exc
     except AllProvidersFailed as exc:
         raise HTTPException(502, "The design could not be generated. Please try again.") from exc
 
-    return _save(result)
+    batch_id = uuid.uuid4().hex
+    return {
+        "batch_id": batch_id,
+        "designs": [_save(result, batch_id=batch_id) for result in batch.designs],
+        "failed": variations - len(batch.designs),
+    }
 
 
 @app.post("/designs/{design_id}/refine", status_code=201)
@@ -188,7 +220,8 @@ async def refine(
     except AllProvidersFailed as exc:
         raise HTTPException(502, "The change could not be applied. Please try again.") from exc
 
-    return _save(result, parent_id=design_id)
+    result.palette = parent.get("palette", result.palette)
+    return _save(result, parent_id=design_id, batch_id=parent.get("batch_id"))
 
 
 @app.post("/designs/{design_id}/items")

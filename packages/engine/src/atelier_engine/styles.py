@@ -32,6 +32,18 @@ class Style:
     mode: str
     name: str
     details: str
+    group: str = ""
+
+
+MAX_VARIATIONS = 3
+# Each option in a batch gets its own nudge so the options don't come back near-identical.
+VARIATION_LINES = (
+    "",
+    "Make this option a clearly different take on the same style from the most obvious version: "
+    "a different layout, different statement pieces and different accent details.",
+    "Make this option the boldest interpretation of the style: more dramatic statement pieces, "
+    "richer textures and stronger contrast, while staying tasteful and realistic.",
+)
 
 
 @lru_cache(maxsize=1)
@@ -47,7 +59,9 @@ def list_styles(mode: str | None = None) -> list[Style]:
         if m not in _library()["modes"]:
             raise StyleNotFound(f"Unknown mode: {m}")
         for key, s in _library()["modes"][m]["styles"].items():
-            styles.append(Style(key=key, mode=m, name=s["name"], details=s["details"]))
+            styles.append(
+                Style(key=key, mode=m, name=s["name"], details=s["details"], group=s.get("group", ""))
+            )
     return styles
 
 
@@ -68,14 +82,29 @@ def clean_room_type(room_type: str | None) -> str:
     return value
 
 
-def build_prompt(mode: str, style_key: str, room_type: str | None = "room") -> str:
+def list_groups(mode: str) -> list[str]:
+    if mode not in _library()["modes"]:
+        raise StyleNotFound(f"Unknown mode: {mode}")
+    return list(_library()["modes"][mode].get("groups", []))
+
+
+def build_prompt(
+    mode: str,
+    style_key: str,
+    room_type: str | None = "room",
+    colour_line: str = "",
+    variant: int = 0,
+) -> str:
     style = get_style(mode, style_key)
     template = _library()["modes"][mode]["template"]
-    return template.format(
+    text = template.format(
         style_name=style.name,
         style_details=style.details,
         room_type=clean_room_type(room_type),
-    ).strip()
+        colour_line=colour_line,
+        variation_line=VARIATION_LINES[variant % len(VARIATION_LINES)],
+    )
+    return "\n".join(line for line in text.splitlines() if line.strip()).strip()
 
 
 def clean_instruction(instruction: str | None) -> str:

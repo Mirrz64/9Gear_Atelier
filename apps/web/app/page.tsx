@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CompareSlider } from "@/components/CompareSlider";
 import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
+import { PalettePicker } from "@/components/PalettePicker";
 import { PhotoDrop } from "@/components/PhotoDrop";
 import { RefineBox } from "@/components/RefineBox";
 import { WalkthroughPanel } from "@/components/WalkthroughPanel";
@@ -13,10 +14,13 @@ import {
   createDesign,
   downloadImage,
   fileUrl,
+  getPalettes,
   getStyles,
+  MAX_VARIATIONS,
   refineDesign,
   type Design,
   type Mode,
+  type Palette,
   type StyleLibrary,
 } from "@/lib/api";
 
@@ -36,6 +40,10 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<Design | null>(null);
   const [history, setHistory] = useState<Design[]>([]);
+  const [palettes, setPalettes] = useState<Palette[]>([]);
+  const [palette, setPalette] = useState("auto");
+  const [customColours, setCustomColours] = useState<string[]>(["#1F2A44", "#C8A55A"]);
+  const [variations, setVariations] = useState(2);
   const canvasRef = useRef<HTMLElement>(null);
 
   // Load the style library once.
@@ -46,6 +54,9 @@ export default function Home() {
         setStyleKey(lib.interior[0]?.key ?? "");
       })
       .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "Styles could not be loaded."));
+    getPalettes()
+      .then(setPalettes)
+      .catch(() => setPalettes([])); // Auto and custom colours still work without presets
   }, []);
 
   // Free the local preview when the photo changes.
@@ -68,7 +79,14 @@ export default function Home() {
   const chosenStyle = useMemo(() => styles.find((s) => s.key === styleKey), [styles, styleKey]);
   const roomValid = mode === "event" || ROOM_PATTERN.test(room.trim());
   const canGenerate = Boolean(file && chosenStyle && roomValid && !generating);
-  const actionLabel = mode === "interior" ? "Design this room" : "Decorate this venue";
+  const actionLabel = `${mode === "interior" ? "Design this room" : "Decorate this venue"}${
+    variations > 1 ? ` (${variations} options)` : ""
+  }`;
+  const options = design?.batch_id
+    ? history
+        .filter((h) => h.batch_id === design.batch_id && h.kind === "style")
+        .sort((a, b) => (a.variant ?? 0) - (b.variant ?? 0))
+    : [];
 
   function changeMode(next: Mode) {
     setMode(next);
@@ -84,13 +102,28 @@ export default function Home() {
 
   async function generate() {
     if (!file || !chosenStyle) return;
-    setBusyMessage(`Designing in ${chosenStyle.name}.`);
+    setBusyMessage(
+      variations > 1 ? `Designing ${variations} options in ${chosenStyle.name}.` : `Designing in ${chosenStyle.name}.`,
+    );
     setGenerating(true);
     setError(null);
     try {
-      const result = await createDesign({ file, mode, style: chosenStyle.key, room: room.trim() });
-      setDesign(result);
-      setHistory((h) => [result, ...h]);
+      const batch = await createDesign({
+        file,
+        mode,
+        style: chosenStyle.key,
+        room: room.trim(),
+        variations,
+        palette,
+        colours: palette === "custom" ? customColours : [],
+      });
+      setDesign(batch.designs[0]);
+      setHistory((h) => [...batch.designs, ...h]);
+      if (batch.failed > 0) {
+        setError(
+          `${batch.failed} option${batch.failed > 1 ? "s" : ""} couldn't be made this time. Showing what worked.`,
+        );
+      }
       canvasRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
@@ -128,7 +161,9 @@ export default function Home() {
 
   const styleName = (key: string, m: Mode) => library?.[m].find((s) => s.key === key)?.name ?? key;
   const itemLabel = (item: Design) =>
-    item.kind === "refine" && item.instruction ? item.instruction : styleName(item.style, item.mode);
+    item.kind === "refine" && item.instruction
+      ? item.instruction
+      : `${styleName(item.style, item.mode)}${item.variant ? `, option ${item.variant}` : ""}`;
 
   return (
     <div className="shell">
@@ -183,10 +218,53 @@ export default function Home() {
           <div className="group">
             <h2 className="group__title">Style</h2>
             {library ? (
-              <StylePicker styles={styles} value={styleKey} disabled={generating} onChange={setStyleKey} />
+              <StylePicker
+                key={mode}
+                styles={styles}
+                value={styleKey}
+                disabled={generating}
+                onChange={setStyleKey}
+              />
             ) : (
               <p className="muted">{error ? "Styles are unavailable." : "Loading styles…"}</p>
             )}
+          </div>
+
+          <div className="group">
+            <h2 className="group__title">Colours</h2>
+            <PalettePicker
+              palettes={palettes}
+              value={palette}
+              custom={customColours}
+              disabled={generating}
+              onChange={setPalette}
+              onCustomChange={setCustomColours}
+            />
+          </div>
+
+          <div className="group">
+            <h2 className="group__title">Options</h2>
+            <fieldset className="toggle toggle--three" disabled={generating}>
+              <legend className="visually-hidden">Number of design options</legend>
+              {Array.from({ length: MAX_VARIATIONS }, (_, i) => i + 1).map((n) => (
+                <label key={n} className={`toggle__option${variations === n ? " is-on" : ""}`}>
+                  <input
+                    type="radio"
+                    name="variations"
+                    value={n}
+                    checked={variations === n}
+                    onChange={() => setVariations(n)}
+                    className="visually-hidden"
+                  />
+                  {n}
+                </label>
+              ))}
+            </fieldset>
+            <p className="field__help">
+              {variations === 1
+                ? "One design per click."
+                : `${variations} different takes on the same style, made at the same time. Each option is a separate image.`}
+            </p>
           </div>
 
           <div className="actions">
@@ -205,6 +283,22 @@ export default function Home() {
         <section className="canvas" ref={canvasRef} aria-label="Preview" aria-busy={generating}>
           {design ? (
             <>
+              {options.length > 1 && design.kind === "style" && (
+                <div className="option-tabs" role="group" aria-label="Design options">
+                  {options.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`option-tab${o.id === design.id ? " is-on" : ""}`}
+                      aria-pressed={o.id === design.id}
+                      disabled={generating}
+                      onClick={() => setDesign(o)}
+                    >
+                      Option {o.variant}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="frame">
                 <CompareSlider
                   key={design.id}
@@ -225,6 +319,7 @@ export default function Home() {
                     {styleName(design.style, design.mode)}
                     {design.mode === "interior" ? ` ${design.room}` : " event"}
                   </p>
+                  <p className="result-bar__change">{design.palette}</p>
                   {design.kind === "refine" && design.instruction && (
                     <p className="result-bar__change">Changed: {design.instruction}</p>
                   )}

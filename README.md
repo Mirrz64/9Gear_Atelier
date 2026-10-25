@@ -39,8 +39,9 @@ path to see the design.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Health check |
-| GET | `/styles` | All styles for both modes |
-| POST | `/designs` | Upload a photo and generate a design |
+| GET | `/styles` | All styles for both modes, with their groups |
+| GET | `/palettes` | Preset colour palettes |
+| POST | `/designs` | Upload a photo and generate 1 to 3 options (default 2), with auto, preset or custom colours |
 | POST | `/designs/{id}/refine` | Apply one change to an existing design |
 | POST | `/designs/{id}/walkthrough` | Start a walkthrough video (runs in the background) |
 | GET | `/designs/{id}/walkthrough` | Walkthrough status and video link |

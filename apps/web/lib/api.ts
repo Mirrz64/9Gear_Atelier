@@ -10,7 +10,17 @@ export type Style = {
   key: string;
   name: string;
   details: string;
+  group: string;
 };
+
+export type Palette = {
+  key: string;
+  name: string;
+  colours: { name: string; hex: string }[];
+};
+
+export const MAX_VARIATIONS = 3;
+export const MAX_CUSTOM_COLOURS = 3;
 
 export type StyleLibrary = Record<Mode, Style[]>;
 
@@ -19,6 +29,9 @@ export type Design = {
   kind: "style" | "refine";
   parent_id: string | null;
   instruction: string | null;
+  batch_id: string | null;
+  variant: number | null;
+  palette: string;
   mode: Mode;
   style: string;
   room: string;
@@ -84,17 +97,40 @@ export async function getStyles(): Promise<StyleLibrary> {
   return res.json();
 }
 
+export async function getPalettes(): Promise<Palette[]> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/palettes`);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+export type DesignBatch = {
+  batch_id: string;
+  designs: Design[];
+  failed: number;
+};
+
 export async function createDesign(input: {
   file: File;
   mode: Mode;
   style: string;
   room: string;
-}): Promise<Design> {
+  variations: number;
+  palette: string;
+  colours: string[];
+}): Promise<DesignBatch> {
   const form = new FormData();
   form.append("image", input.file);
   form.append("mode", input.mode);
   form.append("style", input.style);
   form.append("room", input.room);
+  form.append("variations", String(input.variations));
+  form.append("palette", input.palette);
+  form.append("colours", input.colours.join(","));
 
   let res: Response;
   try {
