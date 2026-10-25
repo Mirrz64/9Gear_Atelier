@@ -7,6 +7,9 @@ from .inventory import (
     parse_inventory,
 )
 from .providers import ProviderError, ProviderNotConfigured
+from .video import (
+    VideoProvider, WalkthroughError, WalkthroughResult, build_walkthrough_prompt, make_walkthrough,
+)
 from .router import AllProvidersFailed, Attempt, ModelRouter, NoProvidersConfigured
 from .styles import (
     MAX_INSTRUCTION_CHARS, MODES, InvalidInstruction, InvalidRoomType, Style, StyleNotFound,
@@ -14,6 +17,8 @@ from .styles import (
 )
 
 __all__ = [
+    "VideoProvider", "WalkthroughError", "WalkthroughResult", "build_walkthrough_prompt",
+    "make_walkthrough",
     "Analyst", "CATEGORIES", "Inventory", "InventoryError", "Item", "build_inventory_prompt",
     "list_items", "parse_inventory",
     "AllProvidersFailed", "Attempt", "DesignResult", "InvalidImage", "InvalidInstruction",

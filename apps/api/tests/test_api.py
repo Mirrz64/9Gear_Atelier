@@ -157,3 +157,49 @@ def test_items_errors(client):
 
     app.dependency_overrides[get_analyst] = lambda: FakeAnalyst(reply="no json here")
     assert c.post(f"/designs/{design['id']}/items").status_code == 502
+
+
+class FakeVideo:
+    name = "fake-video"
+
+    def __init__(self, fail=False):
+        self.fail, self.calls = fail, 0
+
+    def animate(self, image, prompt):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("video service down")
+        return b"\x00\x00\x00\x18ftypmp42fake"
+
+
+def test_walkthrough_runs_and_is_reused(client):
+    from app.main import get_video_provider
+    c, _ = client
+    video = FakeVideo()
+    app.dependency_overrides[get_video_provider] = lambda: video
+    design = post(c).json()
+
+    assert c.get(f"/designs/{design['id']}/walkthrough").json()["status"] == "none"
+    started = c.post(f"/designs/{design['id']}/walkthrough")
+    assert started.status_code == 202
+    # TestClient runs background tasks before returning, so the job is already finished
+    status = c.get(f"/designs/{design['id']}/walkthrough").json()
+    assert status["status"] == "done", status
+    assert c.get(status["video_url"]).status_code == 200
+
+    c.post(f"/designs/{design['id']}/walkthrough")
+    assert video.calls == 1
+    c.post(f"/designs/{design['id']}/walkthrough?refresh=true")
+    assert video.calls == 2
+
+
+def test_walkthrough_failure_is_reported(client):
+    from app.main import get_video_provider
+    c, _ = client
+    app.dependency_overrides[get_video_provider] = lambda: FakeVideo(fail=True)
+    design = post(c).json()
+    c.post(f"/designs/{design['id']}/walkthrough")
+    status = c.get(f"/designs/{design['id']}/walkthrough").json()
+    assert status["status"] == "failed"
+    assert "video service down" not in status["error"]
+    assert c.post("/designs/" + "0" * 32 + "/walkthrough").status_code == 404

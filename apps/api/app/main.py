@@ -9,12 +9,13 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
@@ -24,9 +25,10 @@ from atelier_engine import (
     MODES, AllProvidersFailed, Analyst, DesignResult, InvalidImage, InvalidInstruction,
     InvalidRoomType, InventoryError, ModelRouter, NoProvidersConfigured, ProviderError,
     ProviderNotConfigured, StyleNotFound, clean_instruction, generate_design, list_items,
-    list_styles, load_image, refine_design, validate_request,
+    list_styles, load_image, make_walkthrough, refine_design, validate_request,
 )
-from atelier_engine.providers import OpenAIAnalyst
+from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
+from atelier_engine.video import VideoProvider
 
 API_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(API_DIR / ".env")
@@ -69,6 +71,18 @@ def get_analyst() -> Analyst:
         return _analyst_from_env()
     except ProviderNotConfigured as exc:
         raise HTTPException(503, f"No vision provider configured: {exc}") from exc
+
+
+@lru_cache(maxsize=1)
+def _video_from_env() -> VideoProvider:
+    return FalVideoProvider()
+
+
+def get_video_provider() -> VideoProvider:
+    try:
+        return _video_from_env()
+    except ProviderNotConfigured as exc:
+        raise HTTPException(503, f"No video provider configured: {exc}") from exc
 
 
 @app.get("/", include_in_schema=False)
@@ -198,6 +212,76 @@ async def design_items(
     body = {"design_id": design_id, **inventory.to_dict()}
     cache.write_text(json.dumps(body, indent=2), encoding="utf-8")
     return body
+
+
+# ---------- walkthrough videos (slow, so they run in the background) ----------
+
+STALE_AFTER_SECONDS = 15 * 60
+log = logging.getLogger("atelier.walkthrough")
+
+
+def _walkthrough_path(design_id: str):
+    return STORAGE_DIR / design_id / "walkthrough.json"
+
+
+def _write_status(design_id: str, **status) -> dict:
+    body = {"design_id": design_id, "updated_at": time.time(), **status}
+    _walkthrough_path(design_id).write_text(json.dumps(body, indent=2), encoding="utf-8")
+    return body
+
+
+def _read_status(design_id: str) -> dict:
+    path = _walkthrough_path(design_id)
+    if not path.exists():
+        return {"design_id": design_id, "status": "none"}
+    body = json.loads(path.read_text(encoding="utf-8"))
+    # a job interrupted by a server restart would otherwise look busy forever
+    if body.get("status") in {"queued", "running"} and time.time() - body.get("updated_at", 0) > STALE_AFTER_SECONDS:
+        body = _write_status(design_id, status="failed", error="The video took too long. Try again.")
+    return body
+
+
+def _run_walkthrough(design_id: str, record: dict, provider: VideoProvider) -> None:
+    _write_status(design_id, status="running")
+    try:
+        image = load_image((STORAGE_DIR / design_id / "design.png").read_bytes())
+        result = make_walkthrough(image, record["mode"], record["room"], provider)
+        (STORAGE_DIR / design_id / "walkthrough.mp4").write_bytes(result.video)
+        _write_status(
+            design_id,
+            status="done",
+            video_url=f"/files/{design_id}/walkthrough.mp4",
+            provider=result.provider,
+            seconds=result.seconds,
+        )
+    except Exception as exc:  # report every failure to the user, keep details in the log
+        log.exception("Walkthrough failed for %s: %s", design_id, exc)
+        _write_status(design_id, status="failed", error="The walkthrough could not be made. Please try again.")
+
+
+@app.post("/designs/{design_id}/walkthrough", status_code=202)
+def start_walkthrough(
+    design_id: str,
+    background: BackgroundTasks,
+    refresh: bool = False,
+    provider: VideoProvider = Depends(get_video_provider),
+):
+    """Start a walkthrough video. Poll GET on the same path until status is done or failed."""
+    record = _load_record(design_id)
+    current = _read_status(design_id)
+    if current["status"] in {"queued", "running"}:
+        return current
+    if current["status"] == "done" and not refresh:
+        return current
+    status = _write_status(design_id, status="queued")
+    background.add_task(_run_walkthrough, design_id, record, provider)
+    return status
+
+
+@app.get("/designs/{design_id}/walkthrough")
+def walkthrough_status(design_id: str):
+    _load_record(design_id)
+    return _read_status(design_id)
 
 
 @app.get("/designs/{design_id}")

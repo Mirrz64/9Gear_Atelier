@@ -1,6 +1,7 @@
 from .base import Provider, ProviderError, ProviderNotConfigured
 from .fal_provider import SeedreamProvider
 from .gemini_provider import GeminiProvider
+from .fal_video import FalVideoProvider
 from .openai_analyst import OpenAIAnalyst
 from .openai_provider import OpenAIProvider
 
@@ -20,5 +21,5 @@ def build_provider(name: str) -> Provider:
 
 __all__ = [
     "Provider", "ProviderError", "ProviderNotConfigured", "REGISTRY", "build_provider",
-    "OpenAIProvider", "GeminiProvider", "SeedreamProvider", "OpenAIAnalyst",
+    "OpenAIProvider", "GeminiProvider", "SeedreamProvider", "OpenAIAnalyst", "FalVideoProvider",
 ]

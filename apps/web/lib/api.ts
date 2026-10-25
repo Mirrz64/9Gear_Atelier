@@ -147,9 +147,40 @@ export async function getDecorList(designId: string, refresh = false): Promise<D
   return res.json();
 }
 
+export type WalkthroughStatus = {
+  design_id: string;
+  status: "none" | "queued" | "running" | "done" | "failed";
+  video_url?: string;
+  error?: string;
+};
+
+async function walkthroughCall(designId: string, init?: RequestInit, query = ""): Promise<WalkthroughStatus> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/designs/${designId}/walkthrough${query}`, init);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (res.status === 503) {
+    return Promise.reject(
+      new ApiError("Walkthrough videos aren't set up yet. Add FAL_KEY to apps/api/.env and restart the API.", 503),
+    );
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+export function getWalkthrough(designId: string): Promise<WalkthroughStatus> {
+  return walkthroughCall(designId);
+}
+
+export function startWalkthrough(designId: string, refresh = false): Promise<WalkthroughStatus> {
+  return walkthroughCall(designId, { method: "POST" }, refresh ? "?refresh=true" : "");
+}
+
 export async function downloadImage(url: string, filename: string): Promise<void> {
   const res = await fetch(url);
-  if (!res.ok) throw new ApiError("The image could not be downloaded.", res.status);
+  if (!res.ok) throw new ApiError("The file could not be downloaded.", res.status);
   const blobUrl = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = blobUrl;
