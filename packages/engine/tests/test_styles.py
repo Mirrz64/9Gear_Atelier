@@ -44,3 +44,24 @@ def test_unknown_style_raises():
 def test_bad_room_types_rejected(bad):
     with pytest.raises(InvalidRoomType):
         build_prompt("interior", "modern", bad)
+
+
+def test_refine_prompt_keeps_everything_else():
+    from atelier_engine import build_refine_prompt
+    prompt = build_refine_prompt("  make the sofa   emerald green ", "interior", "living room")
+    assert "image of a living room" in prompt
+    assert "Apply only this change: make the sofa emerald green" in prompt
+    assert "Keep everything else exactly the same" in prompt
+
+
+def test_refine_prompt_for_events_uses_venue():
+    from atelier_engine import build_refine_prompt
+    assert "event venue" in build_refine_prompt("add uplighting", "event", "bedroom")
+    assert "bedroom" not in build_refine_prompt("add uplighting", "event", "bedroom")
+
+
+@pytest.mark.parametrize("bad", [None, "", "  ", "ok", "x" * 301])
+def test_bad_instructions_rejected(bad):
+    from atelier_engine import InvalidInstruction, build_refine_prompt
+    with pytest.raises(InvalidInstruction):
+        build_refine_prompt(bad, "interior", "bedroom")

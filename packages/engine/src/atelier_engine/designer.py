@@ -6,7 +6,7 @@ from PIL import Image
 
 from .images import load_image
 from .router import Attempt, ModelRouter
-from .styles import build_prompt, clean_room_type, get_style
+from .styles import build_prompt, build_refine_prompt, clean_instruction, clean_room_type, get_style
 
 
 @dataclass
@@ -20,6 +20,7 @@ class DesignResult:
     provider: str
     seconds: float
     attempts: list[Attempt]
+    instruction: str | None = None
 
 
 def validate_request(mode: str, style: str, room_type: str | None) -> str:
@@ -49,4 +50,31 @@ def generate_design(
         provider=result.provider,
         seconds=result.seconds,
         attempts=result.attempts,
+    )
+
+
+def refine_design(
+    current: Image.Image,
+    instruction: str,
+    mode: str,
+    style: str,
+    room_type: str | None,
+    router: ModelRouter,
+) -> DesignResult:
+    """Apply one change to an existing design, keeping everything else."""
+    instruction = clean_instruction(instruction)
+    room = clean_room_type(room_type)
+    prompt = build_refine_prompt(instruction, mode, room)
+    result = router.edit(current, prompt)
+    return DesignResult(
+        original=current,
+        image=result.image,
+        prompt=prompt,
+        mode=mode,
+        style=style,
+        room_type=room,
+        provider=result.provider,
+        seconds=result.seconds,
+        attempts=result.attempts,
+        instruction=instruction,
     )

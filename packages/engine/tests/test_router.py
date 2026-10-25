@@ -50,3 +50,16 @@ def test_from_env_skips_unconfigured(monkeypatch):
     monkeypatch.delenv("FAL_KEY", raising=False)
     with pytest.raises(NoProvidersConfigured):
         ModelRouter.from_env()
+
+
+def test_refine_edits_the_current_design():
+    from PIL import Image
+    from atelier_engine import refine_design
+    provider = FakeProvider("primary")
+    current = Image.new("RGB", (640, 480), (1, 2, 3))
+    result = refine_design(current, "add a chandelier", "interior", "classical", "dining room",
+                           ModelRouter([provider]))
+    assert result.instruction == "add a chandelier"
+    assert result.original is current
+    assert "add a chandelier" in provider.calls[0]
+    assert "dining room" in provider.calls[0]

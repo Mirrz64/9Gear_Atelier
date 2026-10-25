@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CompareSlider } from "@/components/CompareSlider";
 import { ModeToggle } from "@/components/ModeToggle";
 import { PhotoDrop } from "@/components/PhotoDrop";
+import { RefineBox } from "@/components/RefineBox";
 import { StylePicker } from "@/components/StylePicker";
 import {
   ApiError,
@@ -11,6 +12,7 @@ import {
   downloadImage,
   fileUrl,
   getStyles,
+  refineDesign,
   type Design,
   type Mode,
   type StyleLibrary,
@@ -27,6 +29,7 @@ export default function Home() {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [busyMessage, setBusyMessage] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<Design | null>(null);
@@ -79,6 +82,7 @@ export default function Home() {
 
   async function generate() {
     if (!file || !chosenStyle) return;
+    setBusyMessage(`Designing in ${chosenStyle.name}.`);
     setGenerating(true);
     setError(null);
     try {
@@ -88,6 +92,24 @@ export default function Home() {
       canvasRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function applyChange(instruction: string): Promise<boolean> {
+    if (!design) return false;
+    setBusyMessage("Applying your change.");
+    setGenerating(true);
+    setError(null);
+    try {
+      const result = await refineDesign(design.id, instruction);
+      setDesign(result);
+      setHistory((h) => [result, ...h]);
+      return true;
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "The change could not be applied. Try again.");
+      return false;
     } finally {
       setGenerating(false);
     }
@@ -103,6 +125,8 @@ export default function Home() {
   }
 
   const styleName = (key: string, m: Mode) => library?.[m].find((s) => s.key === key)?.name ?? key;
+  const itemLabel = (item: Design) =>
+    item.kind === "refine" && item.instruction ? item.instruction : styleName(item.style, item.mode);
 
   return (
     <div className="shell">
@@ -179,21 +203,35 @@ export default function Home() {
         <section className="canvas" ref={canvasRef} aria-label="Preview" aria-busy={generating}>
           {design ? (
             <>
-              <CompareSlider
-                key={design.id}
-                before={fileUrl(design.original_url)}
-                after={fileUrl(design.image_url)}
-                afterAlt={`${styleName(design.style, design.mode)} design`}
-              />
+              <div className="frame">
+                <CompareSlider
+                  key={design.id}
+                  before={fileUrl(design.original_url)}
+                  after={fileUrl(design.image_url)}
+                  afterAlt={`${styleName(design.style, design.mode)} design`}
+                />
+                {generating && (
+                  <div className="frame__working" role="status">
+                    <p>{busyMessage}</p>
+                    <p className="frame__sub">This usually takes 15 to 30 seconds.</p>
+                  </div>
+                )}
+              </div>
               <div className="result-bar">
-                <p className="result-bar__title">
-                  {styleName(design.style, design.mode)}
-                  {design.mode === "interior" ? ` ${design.room}` : " event"}
-                </p>
-                <button type="button" className="secondary" onClick={download}>
+                <div>
+                  <p className="result-bar__title">
+                    {styleName(design.style, design.mode)}
+                    {design.mode === "interior" ? ` ${design.room}` : " event"}
+                  </p>
+                  {design.kind === "refine" && design.instruction && (
+                    <p className="result-bar__change">Changed: {design.instruction}</p>
+                  )}
+                </div>
+                <button type="button" className="secondary" onClick={download} disabled={generating}>
                   Download image
                 </button>
               </div>
+              <RefineBox mode={design.mode} busy={generating} onApply={applyChange} />
             </>
           ) : previewUrl ? (
             <div className="frame">
@@ -201,7 +239,7 @@ export default function Home() {
               <img src={previewUrl} alt="Your photo" />
               {generating && (
                 <div className="frame__working" role="status">
-                  <p>Designing in {chosenStyle?.name}.</p>
+                  <p>{busyMessage}</p>
                   <p className="frame__sub">This usually takes 15 to 30 seconds.</p>
                 </div>
               )}
@@ -215,7 +253,7 @@ export default function Home() {
 
           {history.length > 1 && (
             <div className="history">
-              <h2 className="group__title">Designs from this photo</h2>
+              <h2 className="group__title">Versions from this photo</h2>
               <ul className="history__list">
                 {history.map((item) => (
                   <li key={item.id}>
@@ -223,11 +261,12 @@ export default function Home() {
                       type="button"
                       className={`history__item${item.id === design?.id ? " is-current" : ""}`}
                       onClick={() => setDesign(item)}
+                      disabled={generating}
                       aria-pressed={item.id === design?.id}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={fileUrl(item.image_url)} alt="" />
-                      <span>{styleName(item.style, item.mode)}</span>
+                      <span>{itemLabel(item)}</span>
                     </button>
                   </li>
                 ))}

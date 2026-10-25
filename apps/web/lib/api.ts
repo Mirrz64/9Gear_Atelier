@@ -2,6 +2,8 @@ export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:800
 
 export const MAX_UPLOAD_MB = 15;
 
+export const MAX_INSTRUCTION_CHARS = 300;
+
 export type Mode = "interior" | "event";
 
 export type Style = {
@@ -14,6 +16,9 @@ export type StyleLibrary = Record<Mode, Style[]>;
 
 export type Design = {
   id: string;
+  kind: "style" | "refine";
+  parent_id: string | null;
+  instruction: string | null;
   mode: Mode;
   style: string;
   room: string;
@@ -94,6 +99,20 @@ export async function createDesign(input: {
   let res: Response;
   try {
     res = await fetch(`${API_URL}/designs`, { method: "POST", body: form });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+export async function refineDesign(designId: string, instruction: string): Promise<Design> {
+  const form = new FormData();
+  form.append("instruction", instruction);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/designs/${designId}/refine`, { method: "POST", body: form });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }

@@ -84,3 +84,26 @@ def test_unknown_design_id(client):
     c, _ = client
     assert c.get("/designs/not-a-real-id").status_code == 404
     assert c.get("/designs/" + "0" * 32).status_code == 404
+
+
+def test_refine_creates_child_design(client):
+    c, provider = client
+    parent = post(c).json()
+    r = c.post(f"/designs/{parent['id']}/refine", data={"instruction": "make the sofa emerald green"})
+    assert r.status_code == 201, r.text
+    child = r.json()
+    assert child["kind"] == "refine"
+    assert child["parent_id"] == parent["id"]
+    assert child["instruction"] == "make the sofa emerald green"
+    assert child["style"] == parent["style"] and child["room"] == parent["room"]
+    assert provider.calls == 2
+    assert parent["kind"] == "style" and parent["parent_id"] is None
+
+
+def test_refine_rejects_bad_requests(client):
+    c, provider = client
+    parent = post(c).json()
+    assert c.post(f"/designs/{parent['id']}/refine", data={"instruction": "  "}).status_code == 422
+    assert c.post("/designs/" + "0" * 32 + "/refine", data={"instruction": "add a rug"}).status_code == 404
+    assert c.post("/designs/nope/refine", data={"instruction": "add a rug"}).status_code == 404
+    assert provider.calls == 1

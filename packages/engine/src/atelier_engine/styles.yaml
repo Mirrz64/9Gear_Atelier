@@ -64,3 +64,11 @@ modes:
       garden_romantic:
         name: romantic garden-themed event
         details: Greenery walls, hanging florals, fairy lights, wooden cross-back chairs, blush and sage palette.
+
+# Used when a user asks for one specific change to a design they already have.
+refine:
+  template: |
+    Edit this image of a {space}. Apply only this change: {instruction}
+    Keep everything else exactly the same: the architecture, camera angle, lighting,
+    colours and every item the change does not mention. Keep light switches, sockets,
+    vents, doors and windows where they are. The result must look like a real photograph.

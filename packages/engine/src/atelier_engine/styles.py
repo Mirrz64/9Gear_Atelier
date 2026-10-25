@@ -19,6 +19,13 @@ class InvalidRoomType(ValueError):
     """Raised when a room type is empty, too long or contains odd characters."""
 
 
+class InvalidInstruction(ValueError):
+    """Raised when a refine instruction is empty or too long."""
+
+
+MAX_INSTRUCTION_CHARS = 300
+
+
 @dataclass(frozen=True)
 class Style:
     key: str
@@ -68,4 +75,23 @@ def build_prompt(mode: str, style_key: str, room_type: str | None = "room") -> s
         style_name=style.name,
         style_details=style.details,
         room_type=clean_room_type(room_type),
+    ).strip()
+
+
+def clean_instruction(instruction: str | None) -> str:
+    """One plain sentence or two describing the change, e.g. 'make the sofa emerald green'."""
+    value = " ".join((instruction or "").split())
+    if len(value) < 3:
+        raise InvalidInstruction("Describe the change you want, for example 'make the sofa emerald green'.")
+    if len(value) > MAX_INSTRUCTION_CHARS:
+        raise InvalidInstruction(f"Keep the change under {MAX_INSTRUCTION_CHARS} characters.")
+    return value
+
+
+def build_refine_prompt(instruction: str, mode: str, room_type: str | None = "room") -> str:
+    if mode not in MODES:
+        raise StyleNotFound(f"Unknown mode: {mode}")
+    space = "event venue" if mode == "event" else clean_room_type(room_type)
+    return _library()["refine"]["template"].format(
+        space=space, instruction=clean_instruction(instruction)
     ).strip()

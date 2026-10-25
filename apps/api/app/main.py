@@ -21,8 +21,9 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from atelier_engine import (
-    MODES, AllProvidersFailed, InvalidImage, InvalidRoomType, ModelRouter,
-    NoProvidersConfigured, StyleNotFound, generate_design, list_styles, validate_request,
+    MODES, AllProvidersFailed, DesignResult, InvalidImage, InvalidInstruction, InvalidRoomType,
+    ModelRouter, NoProvidersConfigured, StyleNotFound, clean_instruction, generate_design,
+    list_styles, load_image, refine_design, validate_request,
 )
 
 API_DIR = Path(__file__).resolve().parent.parent
@@ -59,6 +60,43 @@ def get_router() -> ModelRouter:
 @app.get("/", include_in_schema=False)
 def root():
     return RedirectResponse("/docs")
+
+
+def _save(result: DesignResult, parent_id: str | None = None) -> dict:
+    """Store the before/after images and details, and return the public record."""
+    design_id = uuid.uuid4().hex
+    folder = STORAGE_DIR / design_id
+    folder.mkdir()
+    result.original.save(folder / "original.png")
+    result.image.save(folder / "design.png")
+
+    record = {
+        "id": design_id,
+        "kind": "refine" if parent_id else "style",
+        "parent_id": parent_id,
+        "instruction": result.instruction,
+        "mode": result.mode,
+        "style": result.style,
+        "room": result.room_type,
+        "provider": result.provider,
+        "seconds": result.seconds,
+        "original_url": f"/files/{design_id}/original.png",
+        "image_url": f"/files/{design_id}/design.png",
+        "attempts": [a.__dict__ for a in result.attempts],
+    }
+    (folder / "design.json").write_text(
+        json.dumps({**record, "prompt": result.prompt}, indent=2), encoding="utf-8"
+    )
+    return record
+
+
+def _load_record(design_id: str) -> dict:
+    if not DESIGN_ID.match(design_id):
+        raise HTTPException(404, "Design not found")
+    path = STORAGE_DIR / design_id / "design.json"
+    if not path.exists():
+        raise HTTPException(404, "Design not found")
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 @app.get("/health")
@@ -99,36 +137,34 @@ async def create_design(
     except AllProvidersFailed as exc:
         raise HTTPException(502, "The design could not be generated. Please try again.") from exc
 
-    design_id = uuid.uuid4().hex
-    folder = STORAGE_DIR / design_id
-    folder.mkdir()
-    result.original.save(folder / "original.png")
-    result.image.save(folder / "design.png")
+    return _save(result)
 
-    record = {
-        "id": design_id,
-        "mode": result.mode,
-        "style": result.style,
-        "room": result.room_type,
-        "provider": result.provider,
-        "seconds": result.seconds,
-        "original_url": f"/files/{design_id}/original.png",
-        "image_url": f"/files/{design_id}/design.png",
-        "attempts": [a.__dict__ for a in result.attempts],
-    }
-    (folder / "design.json").write_text(
-        json.dumps({**record, "prompt": result.prompt}, indent=2), encoding="utf-8"
-    )
-    return record
+
+@app.post("/designs/{design_id}/refine", status_code=201)
+async def refine(
+    design_id: str,
+    instruction: str = Form(..., description="The one change to make, e.g. make the sofa emerald green"),
+    router: ModelRouter = Depends(get_router),
+):
+    parent = _load_record(design_id)
+    try:
+        instruction = clean_instruction(instruction)
+    except InvalidInstruction as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    current = load_image((STORAGE_DIR / design_id / "design.png").read_bytes())
+    try:
+        result = await run_in_threadpool(
+            refine_design, current, instruction, parent["mode"], parent["style"], parent["room"], router
+        )
+    except AllProvidersFailed as exc:
+        raise HTTPException(502, "The change could not be applied. Please try again.") from exc
+
+    return _save(result, parent_id=design_id)
 
 
 @app.get("/designs/{design_id}")
 def get_design(design_id: str):
-    if not DESIGN_ID.match(design_id):
-        raise HTTPException(404, "Design not found")
-    path = STORAGE_DIR / design_id / "design.json"
-    if not path.exists():
-        raise HTTPException(404, "Design not found")
-    record = json.loads(path.read_text(encoding="utf-8"))
+    record = _load_record(design_id)
     record.pop("prompt", None)  # internal prompt wording stays server-side
     return record
