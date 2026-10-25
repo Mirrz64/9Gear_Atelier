@@ -21,10 +21,12 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from atelier_engine import (
-    MODES, AllProvidersFailed, DesignResult, InvalidImage, InvalidInstruction, InvalidRoomType,
-    ModelRouter, NoProvidersConfigured, StyleNotFound, clean_instruction, generate_design,
+    MODES, AllProvidersFailed, Analyst, DesignResult, InvalidImage, InvalidInstruction,
+    InvalidRoomType, InventoryError, ModelRouter, NoProvidersConfigured, ProviderError,
+    ProviderNotConfigured, StyleNotFound, clean_instruction, generate_design, list_items,
     list_styles, load_image, refine_design, validate_request,
 )
+from atelier_engine.providers import OpenAIAnalyst
 
 API_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(API_DIR / ".env")
@@ -55,6 +57,18 @@ def get_router() -> ModelRouter:
         return _router_from_env()
     except NoProvidersConfigured as exc:
         raise HTTPException(503, f"No image providers configured: {exc}") from exc
+
+
+@lru_cache(maxsize=1)
+def _analyst_from_env() -> Analyst:
+    return OpenAIAnalyst()
+
+
+def get_analyst() -> Analyst:
+    try:
+        return _analyst_from_env()
+    except ProviderNotConfigured as exc:
+        raise HTTPException(503, f"No vision provider configured: {exc}") from exc
 
 
 @app.get("/", include_in_schema=False)
@@ -161,6 +175,29 @@ async def refine(
         raise HTTPException(502, "The change could not be applied. Please try again.") from exc
 
     return _save(result, parent_id=design_id)
+
+
+@app.post("/designs/{design_id}/items")
+async def design_items(
+    design_id: str,
+    refresh: bool = False,
+    analyst: Analyst = Depends(get_analyst),
+):
+    """Itemised decor list for a design. Saved after the first run, so repeat calls are free."""
+    record = _load_record(design_id)
+    cache = STORAGE_DIR / design_id / "items.json"
+    if cache.exists() and not refresh:
+        return json.loads(cache.read_text(encoding="utf-8"))
+
+    image = load_image((STORAGE_DIR / design_id / "design.png").read_bytes())
+    try:
+        inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst)
+    except (ProviderError, InventoryError) as exc:
+        raise HTTPException(502, "The decor list could not be made. Please try again.") from exc
+
+    body = {"design_id": design_id, **inventory.to_dict()}
+    cache.write_text(json.dumps(body, indent=2), encoding="utf-8")
+    return body
 
 
 @app.get("/designs/{design_id}")

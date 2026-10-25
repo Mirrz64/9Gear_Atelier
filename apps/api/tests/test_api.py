@@ -107,3 +107,53 @@ def test_refine_rejects_bad_requests(client):
     assert c.post("/designs/" + "0" * 32 + "/refine", data={"instruction": "add a rug"}).status_code == 404
     assert c.post("/designs/nope/refine", data={"instruction": "add a rug"}).status_code == 404
     assert provider.calls == 1
+
+
+class FakeAnalyst:
+    name = "fake"
+
+    def __init__(self, reply=None, fail=False):
+        self.calls = 0
+        self.fail = fail
+        self.reply = reply or (
+            '{"summary": "A calm bedroom.", "items": ['
+            '{"category": "Furniture", "name": "Upholstered bed", "quantity": 1, "details": "linen", "size": "160 x 200 cm"},'
+            '{"category": "Lighting", "name": "Bedside lamp", "quantity": 2, "details": "brass", "size": null}]}'
+        )
+
+    def describe(self, image, prompt):
+        self.calls += 1
+        if self.fail:
+            raise ProviderError("vision down")
+        return self.reply
+
+
+def test_items_are_listed_and_cached(client):
+    from app.main import get_analyst
+    c, _ = client
+    analyst = FakeAnalyst()
+    app.dependency_overrides[get_analyst] = lambda: analyst
+    design = post(c).json()
+
+    first = c.post(f"/designs/{design['id']}/items")
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["design_id"] == design["id"]
+    assert [i["name"] for i in body["items"]] == ["Upholstered bed", "Bedside lamp"]
+
+    assert c.post(f"/designs/{design['id']}/items").json() == body
+    assert analyst.calls == 1
+    c.post(f"/designs/{design['id']}/items?refresh=true")
+    assert analyst.calls == 2
+
+
+def test_items_errors(client):
+    from app.main import get_analyst
+    c, _ = client
+    app.dependency_overrides[get_analyst] = lambda: FakeAnalyst(fail=True)
+    design = post(c).json()
+    assert c.post(f"/designs/{design['id']}/items").status_code == 502
+    assert c.post("/designs/" + "0" * 32 + "/items").status_code == 404
+
+    app.dependency_overrides[get_analyst] = lambda: FakeAnalyst(reply="no json here")
+    assert c.post(f"/designs/{design['id']}/items").status_code == 502

@@ -42,6 +42,7 @@ path to see the design.
 | GET | `/styles` | All styles for both modes |
 | POST | `/designs` | Upload a photo and generate a design |
 | POST | `/designs/{id}/refine` | Apply one change to an existing design |
+| POST | `/designs/{id}/items` | Itemised decor list for a design (cached; `?refresh=true` to redo) |
 | GET | `/designs/{id}` | Fetch a previous design's details |
 
 The style library lives in `packages/engine/src/atelier_engine/styles.yaml`.

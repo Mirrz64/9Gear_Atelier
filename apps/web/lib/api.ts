@@ -120,6 +120,33 @@ export async function refineDesign(designId: string, instruction: string): Promi
   return res.json();
 }
 
+export type DecorItem = {
+  category: string;
+  name: string;
+  quantity: number;
+  details: string;
+  size: string | null;
+};
+
+export type DecorList = {
+  design_id: string;
+  summary: string;
+  items: DecorItem[];
+};
+
+export async function getDecorList(designId: string, refresh = false): Promise<DecorList> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/designs/${designId}/items${refresh ? "?refresh=true" : ""}`, {
+      method: "POST",
+    });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
 export async function downloadImage(url: string, filename: string): Promise<void> {
   const res = await fetch(url);
   if (!res.ok) throw new ApiError("The image could not be downloaded.", res.status);

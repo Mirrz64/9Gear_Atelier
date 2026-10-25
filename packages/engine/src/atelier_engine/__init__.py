@@ -2,6 +2,10 @@
 
 from .designer import DesignResult, generate_design, refine_design, validate_request
 from .images import InvalidImage, load_image, to_png_bytes
+from .inventory import (
+    CATEGORIES, Analyst, Inventory, InventoryError, Item, build_inventory_prompt, list_items,
+    parse_inventory,
+)
 from .providers import ProviderError, ProviderNotConfigured
 from .router import AllProvidersFailed, Attempt, ModelRouter, NoProvidersConfigured
 from .styles import (
@@ -10,6 +14,8 @@ from .styles import (
 )
 
 __all__ = [
+    "Analyst", "CATEGORIES", "Inventory", "InventoryError", "Item", "build_inventory_prompt",
+    "list_items", "parse_inventory",
     "AllProvidersFailed", "Attempt", "DesignResult", "InvalidImage", "InvalidInstruction",
     "InvalidRoomType", "MAX_INSTRUCTION_CHARS", "build_refine_prompt", "clean_instruction",
     "refine_design",

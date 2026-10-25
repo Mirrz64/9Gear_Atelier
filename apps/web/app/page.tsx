@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CompareSlider } from "@/components/CompareSlider";
+import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
 import { PhotoDrop } from "@/components/PhotoDrop";
 import { RefineBox } from "@/components/RefineBox";
@@ -232,6 +233,12 @@ export default function Home() {
                 </button>
               </div>
               <RefineBox mode={design.mode} busy={generating} onApply={applyChange} />
+              <DecorListPanel
+                key={design.id}
+                designId={design.id}
+                fileStem={`9gear-atelier-${design.style}`}
+                disabled={generating}
+              />
             </>
           ) : previewUrl ? (
             <div className="frame">
