@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
@@ -25,7 +25,8 @@ from atelier_engine import (
     MAX_VARIATIONS, MODES, AllProvidersFailed, Analyst, DesignResult, InvalidImage,
     InvalidInstruction, InvalidPalette, InvalidRoomType, InvalidVariations, InventoryError,
     ModelRouter, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound,
-    ReelError, check_variations, clean_instruction, extract_palette, generate_designs, get_style,
+    InvalidQuote, InvalidStudio, ReelError, check_variations, clean_studio, draft_quote,
+    finalise_quote, clean_instruction, extract_palette, generate_designs, get_style,
     list_groups, list_items, render_reel,
     list_palettes, list_styles, load_image, make_walkthrough, palette_instruction, refine_design,
     validate_request,
@@ -262,6 +263,141 @@ async def design_items(
     body = {"design_id": design_id, **inventory.to_dict()}
     cache.write_text(json.dumps(body, indent=2), encoding="utf-8")
     return body
+
+
+# ---------- studio settings, price list and logo ----------
+# One studio for now; when accounts arrive, each user gets their own.
+
+STUDIO_DIR = STORAGE_DIR / "studio"
+STUDIO_DIR.mkdir(parents=True, exist_ok=True)
+STUDIO_FILE = STUDIO_DIR / "studio.json"
+LOGO_FILE = STUDIO_DIR / "logo.png"
+
+
+def _studio():
+    data = json.loads(STUDIO_FILE.read_text(encoding="utf-8")) if STUDIO_FILE.exists() else {}
+    return clean_studio(data, has_logo=LOGO_FILE.exists())
+
+
+def _studio_body() -> dict:
+    body = _studio().to_dict()
+    body["logo_url"] = f"/files/studio/logo.png?v={int(LOGO_FILE.stat().st_mtime)}" if LOGO_FILE.exists() else None
+    return body
+
+
+@app.get("/studio")
+def get_studio():
+    return _studio_body()
+
+
+@app.put("/studio")
+def put_studio(data: dict = Body(...)):
+    try:
+        studio = clean_studio(data, has_logo=LOGO_FILE.exists())
+    except InvalidStudio as exc:
+        raise HTTPException(422, str(exc)) from exc
+    STUDIO_FILE.write_text(json.dumps(studio.to_dict(), indent=2), encoding="utf-8")
+    return _studio_body()
+
+
+@app.post("/studio/logo")
+async def upload_logo(image: UploadFile = File(..., description="Your logo, PNG or JPEG")):
+    data = await image.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Logo must be under 5 MB")
+    from io import BytesIO
+
+    from PIL import Image as PILImage, UnidentifiedImageError
+
+    try:
+        logo = PILImage.open(BytesIO(data))
+        logo.load()
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(422, "The logo is not a readable image.") from exc
+    logo = logo.convert("RGBA")  # keep transparent backgrounds
+    logo.thumbnail((800, 800))
+    logo.save(LOGO_FILE)
+    return _studio_body()
+
+
+@app.delete("/studio/logo")
+def delete_logo():
+    LOGO_FILE.unlink(missing_ok=True)
+    return _studio_body()
+
+
+# ---------- quotes ----------
+
+
+def _quote_path(design_id: str):
+    return STORAGE_DIR / design_id / "quote.json"
+
+
+@app.post("/designs/{design_id}/quote")
+def create_quote(design_id: str, refresh: bool = False):
+    """Draft a quote from the design's decor list, priced from the studio price list."""
+    _load_record(design_id)
+    path = _quote_path(design_id)
+    if path.exists() and not refresh:
+        return json.loads(path.read_text(encoding="utf-8"))
+    items_path = STORAGE_DIR / design_id / "items.json"
+    if not items_path.exists():
+        raise HTTPException(409, "Make the decor list for this design first, then build the quote.")
+    items = json.loads(items_path.read_text(encoding="utf-8"))["items"]
+    quote = {"design_id": design_id, **draft_quote(items, _studio()), "updated_at": time.time()}
+    path.write_text(json.dumps(quote, indent=2), encoding="utf-8")
+    return quote
+
+
+@app.get("/designs/{design_id}/quote")
+def get_quote(design_id: str):
+    _load_record(design_id)
+    path = _quote_path(design_id)
+    if not path.exists():
+        raise HTTPException(404, "No quote yet")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.put("/designs/{design_id}/quote")
+def save_quote(design_id: str, data: dict = Body(...)):
+    """Save an edited quote. Totals are always recalculated here, never taken from the browser."""
+    _load_record(design_id)
+    try:
+        quote = finalise_quote(data, _studio().currency)
+    except InvalidQuote as exc:
+        raise HTTPException(422, str(exc)) from exc
+    quote = {"design_id": design_id, **quote, "updated_at": time.time()}
+    _quote_path(design_id).write_text(json.dumps(quote, indent=2), encoding="utf-8")
+    return quote
+
+
+@app.get("/designs/{design_id}/proposal")
+def proposal(design_id: str):
+    """Everything the branded proposal page needs, in one call."""
+    record = _load_record(design_id)
+    record.pop("prompt", None)
+    root = _load_record(_first_original(record))
+    folder = STORAGE_DIR / design_id
+
+    def read(name: str):
+        p = folder / name
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+    try:
+        style_name = get_style(record["mode"], record["style"]).name
+    except StyleNotFound:
+        style_name = record["style"].replace("_", " ")
+    walk = _read_status(design_id)
+    return {
+        "studio": _studio_body(),
+        "design": record,
+        "style_name": style_name[0].upper() + style_name[1:],
+        "before_url": root["original_url"],
+        "items": read("items.json"),
+        "quote": read("quote.json"),
+        "walkthrough_url": walk.get("video_url") if walk.get("status") == "done" else None,
+        "reel_url": f"/files/{design_id}/reel.mp4" if (folder / "reel.mp4").exists() else None,
+    }
 
 
 # ---------- before/after reveal reels ----------

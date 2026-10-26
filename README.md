@@ -49,6 +49,10 @@ path to see the design.
 | GET | `/designs/{id}/walkthrough` | Walkthrough status and video link |
 | POST | `/designs/{id}/items` | Itemised decor list for a design (cached; `?refresh=true` to redo) |
 | GET | `/designs/{id}` | Fetch a previous design's details |
+| GET / PUT | `/studio` | Business details, branding, rates and price list |
+| POST / DELETE | `/studio/logo` | Upload or remove the studio logo |
+| POST / GET / PUT | `/designs/{id}/quote` | Draft a quote from the decor list, read it, save edits |
+| GET | `/designs/{id}/proposal` | Everything for the branded proposal page |
 
 The style library lives in `packages/engine/src/atelier_engine/styles.yaml`.
 
@@ -63,4 +67,4 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. Studio settings live at /studio and proposals at /proposal/<design id>.

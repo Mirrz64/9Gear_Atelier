@@ -280,3 +280,51 @@ def test_reel_uses_first_photo_and_is_cached(client):
     assert video.status_code == 200 and video.content[4:8] == b"ftyp"
     assert c.post(f"/designs/{refined['id']}/reel").json() == r.json()
     assert c.post("/designs/" + "0" * 32 + "/reel").status_code == 404
+
+
+def test_studio_settings_and_logo(client):
+    c, _ = client
+    assert c.get("/studio").json()["currency"] in {"GBP", "NGN", "USD", "EUR"}
+    saved = c.put("/studio", json={
+        "business_name": "Bloom Events", "currency": "NGN", "brand_colour": "#7B1E3A",
+        "markup_percent": 10, "deposit_percent": 70,
+        "price_list": [{"name": "Chiavari chair", "price": 1500}, {"name": "Upholstered bed", "price": 250000}],
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["business_name"] == "Bloom Events" and len(saved.json()["price_list"]) == 2
+    assert c.put("/studio", json={"currency": "XYZ"}).status_code == 422
+
+    buf = BytesIO()
+    Image.new("RGBA", (300, 120), (123, 30, 58, 255)).save(buf, format="PNG")
+    with_logo = c.post("/studio/logo", files={"image": ("logo.png", buf.getvalue(), "image/png")}).json()
+    assert with_logo["has_logo"] and c.get(with_logo["logo_url"]).status_code == 200
+    assert c.delete("/studio/logo").json()["has_logo"] is False
+
+
+def test_quote_from_decor_list_and_proposal(client):
+    from app.main import get_analyst
+    c, _ = client
+    app.dependency_overrides[get_analyst] = lambda: FakeAnalyst()
+    c.put("/studio", json={"currency": "GBP", "markup_percent": 0, "vat_percent": 20, "deposit_percent": 50,
+                           "price_list": [{"name": "Upholstered bed", "price": 800}, {"name": "Lamp", "price": 40}]})
+    design = first(post(c))
+
+    assert c.post(f"/designs/{design['id']}/quote").status_code == 409  # needs the decor list first
+    c.post(f"/designs/{design['id']}/items")
+    quote = c.post(f"/designs/{design['id']}/quote").json()
+    bed, lamp = quote["lines"]
+    assert bed["unit_price"] == 800 and lamp["unit_price"] == 40 and lamp["quantity"] == 2
+    assert quote["totals"]["subtotal"] == 880 and quote["totals"]["total"] == 1056
+
+    quote["client_name"] = "Mrs Adeyemi"
+    quote["lines"][1]["unit_price"] = 50
+    quote["totals"]["total"] = 1  # the server must ignore this
+    saved = c.put(f"/designs/{design['id']}/quote", json=quote).json()
+    assert saved["totals"]["subtotal"] == 900 and saved["totals"]["total"] == 1080
+    assert saved["totals"]["deposit_amount"] == 540
+    assert c.put(f"/designs/{design['id']}/quote", json={"lines": [{"name": "x", "quantity": -1}]}).status_code == 422
+
+    p = c.get(f"/designs/{design['id']}/proposal").json()
+    assert p["studio"]["vat_percent"] == 20
+    assert p["quote"]["client_name"] == "Mrs Adeyemi"
+    assert len(p["items"]["items"]) == 2 and p["before_url"].endswith("original.png")

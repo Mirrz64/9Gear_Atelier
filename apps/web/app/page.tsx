@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CompareSlider } from "@/components/CompareSlider";
 import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
 import { PalettePicker } from "@/components/PalettePicker";
 import { PhotoDrop } from "@/components/PhotoDrop";
+import { QuotePanel } from "@/components/QuotePanel";
 import { ReelPanel } from "@/components/ReelPanel";
 import { RefineBox } from "@/components/RefineBox";
 import { WalkthroughPanel } from "@/components/WalkthroughPanel";
@@ -171,6 +173,9 @@ export default function Home() {
       <header className="masthead">
         <p className="wordmark">9Gear Atelier</p>
         <p className="masthead__line">Design any room or venue from a photo.</p>
+        <Link href="/studio" className="masthead__link">
+          Studio settings
+        </Link>
       </header>
 
       <div className="workspace">
@@ -348,6 +353,7 @@ export default function Home() {
                 fileStem={`9gear-atelier-${design.style}`}
                 disabled={generating}
               />
+              <QuotePanel key={`quote-${design.id}`} designId={design.id} disabled={generating} />
             </>
           ) : previewUrl ? (
             <div className="frame">

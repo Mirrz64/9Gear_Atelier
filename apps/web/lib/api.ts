@@ -240,6 +240,102 @@ export async function makeReel(designId: string, refresh = false): Promise<{ vid
   return res.json();
 }
 
+// ---------- studio, quotes and proposals ----------
+
+export const CURRENCIES = ["GBP", "NGN", "USD", "EUR"] as const;
+export const UNITS = ["each", "per metre", "per set", "per table", "per hour", "flat fee"] as const;
+
+export type PriceItem = { name: string; price: number; unit: string };
+
+export type Studio = {
+  business_name: string;
+  tagline: string;
+  email: string;
+  phone: string;
+  brand_colour: string;
+  currency: string;
+  markup_percent: number;
+  vat_percent: number;
+  deposit_percent: number;
+  terms: string;
+  has_logo: boolean;
+  logo_url: string | null;
+  price_list: PriceItem[];
+};
+
+export type QuoteLine = {
+  name: string;
+  category: string;
+  quantity: number;
+  unit: string;
+  unit_price: number;
+  priced_from: string | null;
+  line_total?: number;
+};
+
+export type Quote = {
+  design_id: string;
+  currency: string;
+  client_name: string;
+  event_date: string;
+  notes: string;
+  markup_percent: number;
+  vat_percent: number;
+  deposit_percent: number;
+  lines: QuoteLine[];
+  totals: {
+    subtotal: number;
+    markup_amount: number;
+    vat_amount: number;
+    total: number;
+    deposit_amount: number;
+    balance: number;
+  };
+};
+
+export type Proposal = {
+  studio: Studio;
+  design: Design;
+  style_name: string;
+  before_url: string;
+  items: DecorList | null;
+  quote: Quote | null;
+  walkthrough_url: string | null;
+  reel_url: string | null;
+};
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const getStudio = () => call<Studio>("/studio");
+export const saveStudio = (studio: Studio) => call<Studio>("/studio", json("PUT", studio));
+export const deleteLogo = () => call<Studio>("/studio/logo", { method: "DELETE" });
+export function uploadLogo(file: File) {
+  const form = new FormData();
+  form.append("image", file);
+  return call<Studio>("/studio/logo", { method: "POST", body: form });
+}
+
+export const createQuote = (designId: string, refresh = false) =>
+  call<Quote>(`/designs/${designId}/quote${refresh ? "?refresh=true" : ""}`, { method: "POST" });
+export const getQuote = (designId: string) => call<Quote>(`/designs/${designId}/quote`);
+export const saveQuote = (designId: string, quote: Quote) => call<Quote>(`/designs/${designId}/quote`, json("PUT", quote));
+export const getProposal = (designId: string) => call<Proposal>(`/designs/${designId}/proposal`);
+
 export async function downloadImage(url: string, filename: string): Promise<void> {
   const res = await fetch(url);
   if (!res.ok) throw new ApiError("The file could not be downloaded.", res.status);
