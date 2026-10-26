@@ -41,8 +41,10 @@ path to see the design.
 | GET | `/health` | Health check |
 | GET | `/styles` | All styles for both modes, with their groups |
 | GET | `/palettes` | Preset colour palettes |
+| POST | `/palettes/extract` | Main colours from a fabric photo (aso-ebi match) |
 | POST | `/designs` | Upload a photo and generate 1 to 3 options (default 2), with auto, preset or custom colours |
 | POST | `/designs/{id}/refine` | Apply one change to an existing design |
+| POST | `/designs/{id}/reel` | Vertical before/after reveal reel (free, made locally) |
 | POST | `/designs/{id}/walkthrough` | Start a walkthrough video (runs in the background) |
 | GET | `/designs/{id}/walkthrough` | Walkthrough status and video link |
 | POST | `/designs/{id}/items` | Itemised decor list for a design (cached; `?refresh=true` to redo) |

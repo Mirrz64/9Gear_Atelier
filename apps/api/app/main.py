@@ -25,16 +25,19 @@ from atelier_engine import (
     MAX_VARIATIONS, MODES, AllProvidersFailed, Analyst, DesignResult, InvalidImage,
     InvalidInstruction, InvalidPalette, InvalidRoomType, InvalidVariations, InventoryError,
     ModelRouter, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound,
-    check_variations, clean_instruction, generate_designs, list_groups, list_items,
+    ReelError, check_variations, clean_instruction, extract_palette, generate_designs, get_style,
+    list_groups, list_items, render_reel,
     list_palettes, list_styles, load_image, make_walkthrough, palette_instruction, refine_design,
     validate_request,
 )
+from atelier_engine.colours import colour_name
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
 from atelier_engine.video import VideoProvider
 
 API_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(API_DIR / ".env")
 logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("atelier.api")
 
 STORAGE_DIR = (API_DIR / os.getenv("ATELIER_STORAGE_DIR", "storage")).resolve()
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
@@ -159,6 +162,20 @@ def palettes():
     ]
 
 
+@app.post("/palettes/extract")
+async def extract_colours(image: UploadFile = File(..., description="Photo of a fabric, e.g. aso-ebi")):
+    """Pull the main colours out of a fabric photo. Runs locally, so it costs nothing."""
+    data = await image.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"Image is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+    try:
+        img = load_image(data)
+    except InvalidImage as exc:
+        raise HTTPException(422, str(exc)) from exc
+    colours = await run_in_threadpool(extract_palette, img)
+    return {"colours": [{"hex": c, "name": colour_name(c)} for c in colours]}
+
+
 @app.post("/designs", status_code=201)
 async def create_design(
     image: UploadFile = File(..., description="Photo of the room or venue"),
@@ -247,10 +264,54 @@ async def design_items(
     return body
 
 
+# ---------- before/after reveal reels ----------
+
+
+def _first_original(record: dict) -> str:
+    """For a refined design, the reel starts from the very first photo, not the previous version."""
+    current, seen = record, set()
+    while current.get("parent_id") and current["parent_id"] not in seen:
+        seen.add(current["id"])
+        try:
+            current = _load_record(current["parent_id"])
+        except HTTPException:
+            break
+    return current["id"]
+
+
+@app.post("/designs/{design_id}/reel")
+async def reveal_reel(design_id: str, refresh: bool = False):
+    """Vertical before/after video for Instagram, TikTok and WhatsApp. Made locally, no model cost."""
+    record = _load_record(design_id)
+    out = STORAGE_DIR / design_id / "reel.mp4"
+    url = f"/files/{design_id}/reel.mp4"
+    if out.exists() and not refresh:
+        return {"design_id": design_id, "video_url": url}
+
+    root = _first_original(record)
+    before = load_image((STORAGE_DIR / root / "original.png").read_bytes(), max_side=2048)
+    after = load_image((STORAGE_DIR / design_id / "design.png").read_bytes(), max_side=2048)
+    try:
+        name = get_style(record["mode"], record["style"]).name
+    except StyleNotFound:
+        name = record["style"].replace("_", " ")
+    title = f"{name} {record['room']}" if record["mode"] == "interior" else name
+    title = title[0].upper() + title[1:]
+    palette = record.get("palette", "")
+    subtitle = "" if not palette or palette == "Auto colours" else palette
+
+    try:
+        data = await run_in_threadpool(render_reel, before, after, title, subtitle)
+    except ReelError as exc:
+        log.exception("Reel failed for %s", design_id)
+        raise HTTPException(500, "The reel could not be made. Check that imageio-ffmpeg is installed.") from exc
+    out.write_bytes(data)
+    return {"design_id": design_id, "video_url": url}
+
+
 # ---------- walkthrough videos (slow, so they run in the background) ----------
 
 STALE_AFTER_SECONDS = 15 * 60
-log = logging.getLogger("atelier.walkthrough")
 
 
 def _walkthrough_path(design_id: str):

@@ -110,3 +110,40 @@ def palette_instruction(palette: str | None, colours: str | list[str] | None = N
 
 def list_palettes() -> list[Palette]:
     return list(PRESETS.values())
+
+
+def _saturation(rgb: tuple[int, int, int]) -> float:
+    hi, lo = max(rgb), min(rgb)
+    return 0.0 if hi == 0 else (hi - lo) / hi
+
+
+def extract_palette(image, count: int = MAX_CUSTOM_COLOURS) -> list[str]:
+    """Pick the main colours from a photo of fabric (aso-ebi, a swatch, a dress...).
+
+    Dominant colours win, but vivid colours are favoured over greys and whites, which are
+    usually the background or the wall behind the fabric.
+    """
+    from PIL import Image
+
+    small = image.convert("RGB")
+    small.thumbnail((200, 200))
+    quantised = small.quantize(colors=10, method=Image.Quantize.MEDIANCUT)
+    palette = quantised.getpalette() or []
+    counts = sorted(quantised.getcolors() or [], reverse=True)
+
+    candidates = []
+    for pixels, index in counts:
+        rgb = tuple(palette[index * 3 : index * 3 + 3])
+        if len(rgb) != 3:
+            continue
+        score = pixels * (0.35 + _saturation(rgb))
+        candidates.append((score, rgb))
+    candidates.sort(reverse=True)
+
+    chosen: list[tuple[int, int, int]] = []
+    for _, rgb in candidates:
+        if all(sum((a - b) ** 2 for a, b in zip(rgb, c)) > 55**2 for c in chosen):
+            chosen.append(rgb)
+        if len(chosen) == count:
+            break
+    return ["#{:02X}{:02X}{:02X}".format(*rgb) for rgb in chosen]

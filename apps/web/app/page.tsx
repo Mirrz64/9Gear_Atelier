@@ -6,6 +6,7 @@ import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
 import { PalettePicker } from "@/components/PalettePicker";
 import { PhotoDrop } from "@/components/PhotoDrop";
+import { ReelPanel } from "@/components/ReelPanel";
 import { RefineBox } from "@/components/RefineBox";
 import { WalkthroughPanel } from "@/components/WalkthroughPanel";
 import { StylePicker } from "@/components/StylePicker";
@@ -329,6 +330,12 @@ export default function Home() {
                 </button>
               </div>
               <RefineBox mode={design.mode} busy={generating} onApply={applyChange} />
+              <ReelPanel
+                key={`reel-${design.id}`}
+                designId={design.id}
+                fileStem={`9gear-atelier-${design.style}`}
+                disabled={generating}
+              />
               <WalkthroughPanel
                 key={`walk-${design.id}`}
                 designId={design.id}

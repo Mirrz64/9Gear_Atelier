@@ -1,6 +1,9 @@
 """9Gear Atelier design engine."""
 
-from .colours import AUTO, CUSTOM, PRESETS, InvalidPalette, Palette, list_palettes, palette_instruction
+from .colours import (
+    AUTO, CUSTOM, PRESETS, InvalidPalette, Palette, extract_palette, list_palettes, palette_instruction,
+)
+from .reel import ReelError, render_reel
 from .designer import (
     DesignBatch, DesignResult, InvalidVariations, check_variations, generate_design, generate_designs,
     refine_design, validate_request,
@@ -22,6 +25,7 @@ from .styles import (
 )
 
 __all__ = [
+    "ReelError", "extract_palette", "render_reel",
     "AUTO", "CUSTOM", "DesignBatch", "InvalidPalette", "InvalidVariations", "MAX_VARIATIONS",
     "PRESETS", "Palette", "check_variations", "generate_designs", "list_groups", "list_palettes",
     "palette_instruction",

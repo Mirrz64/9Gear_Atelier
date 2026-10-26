@@ -246,3 +246,37 @@ def test_styles_have_groups_and_palettes_listed(client):
     palettes = c.get("/palettes").json()
     assert any(p["key"] == "navy_gold" for p in palettes)
     assert all(len(p["colours"]) == 3 for p in palettes)
+
+
+def test_fabric_colours_are_extracted(client):
+    c, provider = client
+    buf = BytesIO()
+    Image.new("RGB", (300, 200), (75, 44, 111)).save(buf, format="PNG")
+    r = c.post("/palettes/extract", files={"image": ("fabric.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 200, r.text
+    assert r.json()["colours"][0]["hex"] == "#4B2C6F"
+    bad = c.post("/palettes/extract", files={"image": ("x.png", b"nope", "image/png")})
+    assert bad.status_code == 422
+    assert provider.calls == 0
+
+
+def _has_ffmpeg():
+    import shutil
+    try:
+        import imageio_ffmpeg  # noqa: F401
+        return True
+    except ImportError:
+        return bool(shutil.which("ffmpeg"))
+
+
+@pytest.mark.skipif(not _has_ffmpeg(), reason="ffmpeg not available")
+def test_reel_uses_first_photo_and_is_cached(client):
+    c, _ = client
+    design = first(post(c, palette="navy_gold"))
+    refined = c.post(f"/designs/{design['id']}/refine", data={"instruction": "add a rug"}).json()
+    r = c.post(f"/designs/{refined['id']}/reel")
+    assert r.status_code == 200, r.text
+    video = c.get(r.json()["video_url"])
+    assert video.status_code == 200 and video.content[4:8] == b"ftyp"
+    assert c.post(f"/designs/{refined['id']}/reel").json() == r.json()
+    assert c.post("/designs/" + "0" * 32 + "/reel").status_code == 404

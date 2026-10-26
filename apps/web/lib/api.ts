@@ -214,6 +214,32 @@ export function startWalkthrough(designId: string, refresh = false): Promise<Wal
   return walkthroughCall(designId, { method: "POST" }, refresh ? "?refresh=true" : "");
 }
 
+export type ExtractedColour = { hex: string; name: string };
+
+export async function extractColours(file: File): Promise<ExtractedColour[]> {
+  const form = new FormData();
+  form.append("image", file);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/palettes/extract`, { method: "POST", body: form });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).colours;
+}
+
+export async function makeReel(designId: string, refresh = false): Promise<{ video_url: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/designs/${designId}/reel${refresh ? "?refresh=true" : ""}`, { method: "POST" });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
 export async function downloadImage(url: string, filename: string): Promise<void> {
   const res = await fetch(url);
   if (!res.ok) throw new ApiError("The file could not be downloaded.", res.status);
