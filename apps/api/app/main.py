@@ -32,6 +32,9 @@ from atelier_engine import (
     validate_request,
 )
 from atelier_engine.colours import colour_name
+
+from app import accounts
+from app.auth import User, current_user
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
 from atelier_engine.video import VideoProvider
 
@@ -44,6 +47,23 @@ STORAGE_DIR = (API_DIR / os.getenv("ATELIER_STORAGE_DIR", "storage")).resolve()
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 MAX_UPLOAD_BYTES = int(os.getenv("ATELIER_MAX_UPLOAD_MB", "15")) * 1024 * 1024
 DESIGN_ID = re.compile(r"^[0-9a-f]{32}$")
+# private data (accounts, credits) lives outside the publicly served storage folder
+DATA_DIR = (API_DIR / os.getenv("ATELIER_DATA_DIR", "data")).resolve()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+accounts.init(DATA_DIR / "atelier.db")
+
+
+def signed_in(user: User = Depends(current_user)) -> User:
+    """Every signed-in request: make sure the user exists (new users get starter credits)."""
+    accounts.ensure_user(user.id, user.email)
+    return user
+
+
+def _charge(user: User, amount: int, reason: str, ref: str | None = None) -> None:
+    try:
+        accounts.charge(user.id, amount, reason, ref)
+    except accounts.InsufficientCredits as exc:
+        raise HTTPException(402, str(exc)) from exc
 
 app = FastAPI(title="9Gear Atelier API", version="0.1.0")
 app.add_middleware(
@@ -52,7 +72,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.mount("/files", StaticFiles(directory=STORAGE_DIR), name="files")
+class MediaFiles(StaticFiles):
+    """Serve only images and videos from storage. Records, quotes and anything else stay private."""
+
+    ALLOWED = (".png", ".jpg", ".jpeg", ".webp", ".mp4")
+
+    async def get_response(self, path, scope):
+        if not path.lower().endswith(self.ALLOWED):
+            raise HTTPException(404, "Not found")
+        return await super().get_response(path, scope)
+
+
+app.mount("/files", MediaFiles(directory=STORAGE_DIR), name="files")
 
 
 @lru_cache(maxsize=1)
@@ -96,7 +127,7 @@ def root():
     return RedirectResponse("/docs")
 
 
-def _save(result: DesignResult, parent_id: str | None = None, batch_id: str | None = None) -> dict:
+def _save(result: DesignResult, owner: User, parent_id: str | None = None, batch_id: str | None = None) -> dict:
     """Store the before/after images and details, and return the public record."""
     design_id = uuid.uuid4().hex
     folder = STORAGE_DIR / design_id
@@ -120,10 +151,12 @@ def _save(result: DesignResult, parent_id: str | None = None, batch_id: str | No
         "original_url": f"/files/{design_id}/original.png",
         "image_url": f"/files/{design_id}/design.png",
         "attempts": [a.__dict__ for a in result.attempts],
+        "created_at": time.time(),
     }
     (folder / "design.json").write_text(
-        json.dumps({**record, "prompt": result.prompt}, indent=2), encoding="utf-8"
+        json.dumps({**record, "owner_id": owner.id, "prompt": result.prompt}, indent=2), encoding="utf-8"
     )
+    accounts.record_design(record, owner.id)
     return record
 
 
@@ -136,9 +169,29 @@ def _load_record(design_id: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _load_owned(design_id: str, user: User) -> dict:
+    """A design only its owner can work on. Others get 'not found', not 'forbidden',
+    so nobody can probe which design ids exist."""
+    record = _load_record(design_id)
+    if record.get("owner_id") != user.id:
+        raise HTTPException(404, "Design not found")
+    return record
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/me")
+def me(user: User = Depends(signed_in)):
+    return {"id": user.id, "email": user.email, "credits": accounts.balance(user.id), "costs": accounts.COSTS}
+
+
+@app.get("/designs")
+def my_designs(user: User = Depends(signed_in), before: float | None = None):
+    """The signed-in user's designs, newest first (60 at a time; pass `before` for more)."""
+    return {"designs": accounts.list_designs(user.id, before=before)}
 
 
 @app.get("/styles")
@@ -164,7 +217,10 @@ def palettes():
 
 
 @app.post("/palettes/extract")
-async def extract_colours(image: UploadFile = File(..., description="Photo of a fabric, e.g. aso-ebi")):
+async def extract_colours(
+    image: UploadFile = File(..., description="Photo of a fabric, e.g. aso-ebi"),
+    user: User = Depends(signed_in),
+):
     """Pull the main colours out of a fabric photo. Runs locally, so it costs nothing."""
     data = await image.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
@@ -187,6 +243,7 @@ async def create_design(
     palette: str = Form("auto", description="auto, custom, or a palette key from GET /palettes"),
     colours: str = Form("", description="For a custom palette: up to 3 hex codes, e.g. #1F2A44,#C8A55A"),
     router: ModelRouter = Depends(get_router),
+    user: User = Depends(signed_in),
 ):
     # check every choice before reading the upload or spending money
     try:
@@ -201,20 +258,32 @@ async def create_design(
         raise HTTPException(413, f"Image is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
 
     try:
+        load_image(data)  # reject a bad photo before charging for it
+    except InvalidImage as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    batch_id = uuid.uuid4().hex
+    cost = accounts.COSTS["design_option"] * variations
+    _charge(user, cost, "design", batch_id)
+    try:
         # options are generated in parallel; model calls block, so run them off the event loop
         batch = await run_in_threadpool(
             generate_designs, data, mode, style, room, router, variations, palette, colours
         )
-    except InvalidImage as exc:
-        raise HTTPException(422, str(exc)) from exc
     except AllProvidersFailed as exc:
-        raise HTTPException(502, "The design could not be generated. Please try again.") from exc
+        accounts.credit(user.id, cost, "refund", batch_id)
+        raise HTTPException(502, "The design could not be generated. Your credits have been refunded.") from exc
+    except Exception:
+        accounts.credit(user.id, cost, "refund", batch_id)
+        raise
 
-    batch_id = uuid.uuid4().hex
+    failed = variations - len(batch.designs)
+    if failed:
+        accounts.credit(user.id, accounts.COSTS["design_option"] * failed, "refund", batch_id)
     return {
         "batch_id": batch_id,
-        "designs": [_save(result, batch_id=batch_id) for result in batch.designs],
-        "failed": variations - len(batch.designs),
+        "designs": [_save(result, user, batch_id=batch_id) for result in batch.designs],
+        "failed": failed,
     }
 
 
@@ -223,23 +292,29 @@ async def refine(
     design_id: str,
     instruction: str = Form(..., description="The one change to make, e.g. make the sofa emerald green"),
     router: ModelRouter = Depends(get_router),
+    user: User = Depends(signed_in),
 ):
-    parent = _load_record(design_id)
+    parent = _load_owned(design_id, user)
     try:
         instruction = clean_instruction(instruction)
     except InvalidInstruction as exc:
         raise HTTPException(422, str(exc)) from exc
 
     current = load_image((STORAGE_DIR / design_id / "design.png").read_bytes())
+    cost = accounts.COSTS["refine"]
+    _charge(user, cost, "refine", design_id)
     try:
         result = await run_in_threadpool(
             refine_design, current, instruction, parent["mode"], parent["style"], parent["room"], router
         )
-    except AllProvidersFailed as exc:
-        raise HTTPException(502, "The change could not be applied. Please try again.") from exc
+    except Exception as exc:
+        accounts.credit(user.id, cost, "refund", design_id)
+        if isinstance(exc, AllProvidersFailed):
+            raise HTTPException(502, "The change could not be applied. Your credit has been refunded.") from exc
+        raise
 
     result.palette = parent.get("palette", result.palette)
-    return _save(result, parent_id=design_id, batch_id=parent.get("batch_id"))
+    return _save(result, user, parent_id=design_id, batch_id=parent.get("batch_id"))
 
 
 @app.post("/designs/{design_id}/items")
@@ -247,61 +322,81 @@ async def design_items(
     design_id: str,
     refresh: bool = False,
     analyst: Analyst = Depends(get_analyst),
+    user: User = Depends(signed_in),
 ):
     """Itemised decor list for a design. Saved after the first run, so repeat calls are free."""
-    record = _load_record(design_id)
+    record = _load_owned(design_id, user)
     cache = STORAGE_DIR / design_id / "items.json"
     if cache.exists() and not refresh:
         return json.loads(cache.read_text(encoding="utf-8"))
 
     image = load_image((STORAGE_DIR / design_id / "design.png").read_bytes())
+    cost = accounts.COSTS["items"]
+    _charge(user, cost, "items", design_id)
     try:
         inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst)
-    except (ProviderError, InventoryError) as exc:
-        raise HTTPException(502, "The decor list could not be made. Please try again.") from exc
+    except Exception as exc:
+        accounts.credit(user.id, cost, "refund", design_id)
+        if isinstance(exc, (ProviderError, InventoryError)):
+            raise HTTPException(502, "The decor list could not be made. Your credit has been refunded.") from exc
+        raise
 
     body = {"design_id": design_id, **inventory.to_dict()}
     cache.write_text(json.dumps(body, indent=2), encoding="utf-8")
     return body
 
 
-# ---------- studio settings, price list and logo ----------
-# One studio for now; when accounts arrive, each user gets their own.
+# ---------- studio settings, price list and logo (one studio per user) ----------
 
-STUDIO_DIR = STORAGE_DIR / "studio"
-STUDIO_DIR.mkdir(parents=True, exist_ok=True)
-STUDIO_FILE = STUDIO_DIR / "studio.json"
-LOGO_FILE = STUDIO_DIR / "logo.png"
+STUDIOS_DIR = STORAGE_DIR / "studios"
+STUDIOS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _studio():
-    data = json.loads(STUDIO_FILE.read_text(encoding="utf-8")) if STUDIO_FILE.exists() else {}
-    return clean_studio(data, has_logo=LOGO_FILE.exists())
+def _studio_dir(owner_id: str):
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", owner_id)[:64] or "unknown"
+    folder = STUDIOS_DIR / safe
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
-def _studio_body() -> dict:
-    body = _studio().to_dict()
-    body["logo_url"] = f"/files/studio/logo.png?v={int(LOGO_FILE.stat().st_mtime)}" if LOGO_FILE.exists() else None
+def _studio(owner_id: str):
+    folder = _studio_dir(owner_id)
+    path = folder / "studio.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return clean_studio(data, has_logo=(folder / "logo.png").exists())
+
+
+def _studio_body(owner_id: str) -> dict:
+    folder = _studio_dir(owner_id)
+    body = _studio(owner_id).to_dict()
+    logo = folder / "logo.png"
+    body["logo_url"] = (
+        f"/files/studios/{folder.name}/logo.png?v={int(logo.stat().st_mtime)}" if logo.exists() else None
+    )
     return body
 
 
 @app.get("/studio")
-def get_studio():
-    return _studio_body()
+def get_studio(user: User = Depends(signed_in)):
+    return _studio_body(user.id)
 
 
 @app.put("/studio")
-def put_studio(data: dict = Body(...)):
+def put_studio(data: dict = Body(...), user: User = Depends(signed_in)):
+    folder = _studio_dir(user.id)
     try:
-        studio = clean_studio(data, has_logo=LOGO_FILE.exists())
+        studio = clean_studio(data, has_logo=(folder / "logo.png").exists())
     except InvalidStudio as exc:
         raise HTTPException(422, str(exc)) from exc
-    STUDIO_FILE.write_text(json.dumps(studio.to_dict(), indent=2), encoding="utf-8")
-    return _studio_body()
+    (folder / "studio.json").write_text(json.dumps(studio.to_dict(), indent=2), encoding="utf-8")
+    return _studio_body(user.id)
 
 
 @app.post("/studio/logo")
-async def upload_logo(image: UploadFile = File(..., description="Your logo, PNG or JPEG")):
+async def upload_logo(
+    image: UploadFile = File(..., description="Your logo, PNG or JPEG"),
+    user: User = Depends(signed_in),
+):
     data = await image.read(5 * 1024 * 1024 + 1)
     if len(data) > 5 * 1024 * 1024:
         raise HTTPException(413, "Logo must be under 5 MB")
@@ -316,14 +411,14 @@ async def upload_logo(image: UploadFile = File(..., description="Your logo, PNG 
         raise HTTPException(422, "The logo is not a readable image.") from exc
     logo = logo.convert("RGBA")  # keep transparent backgrounds
     logo.thumbnail((800, 800))
-    logo.save(LOGO_FILE)
-    return _studio_body()
+    logo.save(_studio_dir(user.id) / "logo.png")
+    return _studio_body(user.id)
 
 
 @app.delete("/studio/logo")
-def delete_logo():
-    LOGO_FILE.unlink(missing_ok=True)
-    return _studio_body()
+def delete_logo(user: User = Depends(signed_in)):
+    (_studio_dir(user.id) / "logo.png").unlink(missing_ok=True)
+    return _studio_body(user.id)
 
 
 # ---------- quotes ----------
@@ -334,9 +429,9 @@ def _quote_path(design_id: str):
 
 
 @app.post("/designs/{design_id}/quote")
-def create_quote(design_id: str, refresh: bool = False):
+def create_quote(design_id: str, refresh: bool = False, user: User = Depends(signed_in)):
     """Draft a quote from the design's decor list, priced from the studio price list."""
-    _load_record(design_id)
+    _load_owned(design_id, user)
     path = _quote_path(design_id)
     if path.exists() and not refresh:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -344,14 +439,14 @@ def create_quote(design_id: str, refresh: bool = False):
     if not items_path.exists():
         raise HTTPException(409, "Make the decor list for this design first, then build the quote.")
     items = json.loads(items_path.read_text(encoding="utf-8"))["items"]
-    quote = {"design_id": design_id, **draft_quote(items, _studio()), "updated_at": time.time()}
+    quote = {"design_id": design_id, **draft_quote(items, _studio(user.id)), "updated_at": time.time()}
     path.write_text(json.dumps(quote, indent=2), encoding="utf-8")
     return quote
 
 
 @app.get("/designs/{design_id}/quote")
-def get_quote(design_id: str):
-    _load_record(design_id)
+def get_quote(design_id: str, user: User = Depends(signed_in)):
+    _load_owned(design_id, user)
     path = _quote_path(design_id)
     if not path.exists():
         raise HTTPException(404, "No quote yet")
@@ -359,11 +454,11 @@ def get_quote(design_id: str):
 
 
 @app.put("/designs/{design_id}/quote")
-def save_quote(design_id: str, data: dict = Body(...)):
+def save_quote(design_id: str, data: dict = Body(...), user: User = Depends(signed_in)):
     """Save an edited quote. Totals are always recalculated here, never taken from the browser."""
-    _load_record(design_id)
+    _load_owned(design_id, user)
     try:
-        quote = finalise_quote(data, _studio().currency)
+        quote = finalise_quote(data, _studio(user.id).currency)
     except InvalidQuote as exc:
         raise HTTPException(422, str(exc)) from exc
     quote = {"design_id": design_id, **quote, "updated_at": time.time()}
@@ -373,9 +468,13 @@ def save_quote(design_id: str, data: dict = Body(...)):
 
 @app.get("/designs/{design_id}/proposal")
 def proposal(design_id: str):
-    """Everything the branded proposal page needs, in one call."""
+    """Everything the branded proposal page needs, in one call.
+
+    Public on purpose, so a designer can send the link to a client without the client signing in.
+    The 32-character random id is what keeps it private."""
     record = _load_record(design_id)
     record.pop("prompt", None)
+    owner_id = record.pop("owner_id", "")
     root = _load_record(_first_original(record))
     folder = STORAGE_DIR / design_id
 
@@ -389,7 +488,7 @@ def proposal(design_id: str):
         style_name = record["style"].replace("_", " ")
     walk = _read_status(design_id)
     return {
-        "studio": _studio_body(),
+        "studio": _studio_body(owner_id),
         "design": record,
         "style_name": style_name[0].upper() + style_name[1:],
         "before_url": root["original_url"],
@@ -416,9 +515,9 @@ def _first_original(record: dict) -> str:
 
 
 @app.post("/designs/{design_id}/reel")
-async def reveal_reel(design_id: str, refresh: bool = False):
+async def reveal_reel(design_id: str, refresh: bool = False, user: User = Depends(signed_in)):
     """Vertical before/after video for Instagram, TikTok and WhatsApp. Made locally, no model cost."""
-    record = _load_record(design_id)
+    record = _load_owned(design_id, user)
     out = STORAGE_DIR / design_id / "reel.mp4"
     url = f"/files/{design_id}/reel.mp4"
     if out.exists() and not refresh:
@@ -471,7 +570,7 @@ def _read_status(design_id: str) -> dict:
     return body
 
 
-def _run_walkthrough(design_id: str, record: dict, provider: VideoProvider) -> None:
+def _run_walkthrough(design_id: str, record: dict, provider: VideoProvider, user_id: str = "", cost: int = 0) -> None:
     _write_status(design_id, status="running")
     try:
         image = load_image((STORAGE_DIR / design_id / "design.png").read_bytes())
@@ -486,7 +585,12 @@ def _run_walkthrough(design_id: str, record: dict, provider: VideoProvider) -> N
         )
     except Exception as exc:  # report every failure to the user, keep details in the log
         log.exception("Walkthrough failed for %s: %s", design_id, exc)
-        _write_status(design_id, status="failed", error="The walkthrough could not be made. Please try again.")
+        if user_id and cost:
+            accounts.credit(user_id, cost, "refund", design_id)
+        _write_status(
+            design_id, status="failed",
+            error="The walkthrough could not be made. Your credits have been refunded. Please try again.",
+        )
 
 
 @app.post("/designs/{design_id}/walkthrough", status_code=202)
@@ -495,27 +599,31 @@ def start_walkthrough(
     background: BackgroundTasks,
     refresh: bool = False,
     provider: VideoProvider = Depends(get_video_provider),
+    user: User = Depends(signed_in),
 ):
     """Start a walkthrough video. Poll GET on the same path until status is done or failed."""
-    record = _load_record(design_id)
+    record = _load_owned(design_id, user)
     current = _read_status(design_id)
     if current["status"] in {"queued", "running"}:
         return current
     if current["status"] == "done" and not refresh:
         return current
+    cost = accounts.COSTS["walkthrough"]
+    _charge(user, cost, "walkthrough", design_id)
     status = _write_status(design_id, status="queued")
-    background.add_task(_run_walkthrough, design_id, record, provider)
+    background.add_task(_run_walkthrough, design_id, record, provider, user.id, cost)
     return status
 
 
 @app.get("/designs/{design_id}/walkthrough")
-def walkthrough_status(design_id: str):
-    _load_record(design_id)
+def walkthrough_status(design_id: str, user: User = Depends(signed_in)):
+    _load_owned(design_id, user)
     return _read_status(design_id)
 
 
 @app.get("/designs/{design_id}")
-def get_design(design_id: str):
-    record = _load_record(design_id)
+def get_design(design_id: str, user: User = Depends(signed_in)):
+    record = _load_owned(design_id, user)
+    record.pop("owner_id", None)
     record.pop("prompt", None)  # internal prompt wording stays server-side
     return record

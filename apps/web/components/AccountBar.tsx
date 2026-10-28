@@ -1,0 +1,40 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAccount } from "@/lib/account";
+import { AUTH_ENABLED, supabase } from "@/lib/supabase";
+
+export function AccountBar({ current }: { current?: "design" | "projects" | "studio" }) {
+  const me = useAccount();
+  const router = useRouter();
+
+  async function signOut() {
+    await supabase?.auth.signOut();
+    router.replace("/login");
+  }
+
+  return (
+    <nav className="account" aria-label="Account">
+      <Link href="/" className={`account__link${current === "design" ? " is-current" : ""}`}>
+        Design
+      </Link>
+      <Link href="/projects" className={`account__link${current === "projects" ? " is-current" : ""}`}>
+        Projects
+      </Link>
+      <Link href="/studio" className={`account__link${current === "studio" ? " is-current" : ""}`}>
+        Studio
+      </Link>
+      {me && (
+        <span className={`account__credits${me.credits < 3 ? " is-low" : ""}`} title={me.email}>
+          {me.credits} credit{me.credits === 1 ? "" : "s"}
+        </span>
+      )}
+      {AUTH_ENABLED && (
+        <button type="button" className="text-button" onClick={signOut}>
+          Sign out
+        </button>
+      )}
+    </nav>
+  );
+}

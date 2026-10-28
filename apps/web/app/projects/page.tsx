@@ -1,0 +1,73 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { AccountBar } from "@/components/AccountBar";
+import { AuthGate } from "@/components/AuthGate";
+import { ApiError, fileUrl, getMyDesigns, getStyles, type StyleLibrary } from "@/lib/api";
+
+type Row = Awaited<ReturnType<typeof getMyDesigns>>["designs"][number];
+
+function Projects() {
+  const [designs, setDesigns] = useState<Row[] | null>(null);
+  const [library, setLibrary] = useState<StyleLibrary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getMyDesigns()
+      .then((r) => setDesigns(r.designs))
+      .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "Your projects could not be loaded."));
+    getStyles().then(setLibrary).catch(() => setLibrary(null));
+  }, []);
+
+  const name = (d: Row) => {
+    const styleName = library?.[d.mode ?? "interior"]?.find((s) => s.key === d.style)?.name ?? d.style ?? "Design";
+    return d.mode === "interior" && d.room ? `${styleName} ${d.room}` : styleName;
+  };
+
+  return (
+    <div className="shell">
+      <header className="masthead">
+        <Link href="/" className="wordmark">
+          9Gear Atelier
+        </Link>
+        <AccountBar current="projects" />
+      </header>
+      <h1 className="page-title">Your projects</h1>
+      {error && <p className="notice">{error}</p>}
+      {designs === null && !error && <p className="muted">Loading…</p>}
+      {designs?.length === 0 && (
+        <p className="muted">
+          Nothing here yet. <Link href="/">Design your first room or venue</Link>.
+        </p>
+      )}
+      {designs && designs.length > 0 && (
+        <ul className="projects">
+          {designs.map((d) => (
+            <li key={d.id}>
+              <Link href={`/?design=${d.id}`} className="project">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={fileUrl(d.image_url)} alt="" loading="lazy" />
+                <span className="project__name">{name(d)}</span>
+                <span className="project__meta">
+                  {d.kind === "refine" && d.instruction ? `Changed: ${d.instruction}` : d.palette}
+                </span>
+                <span className="project__meta">
+                  {new Date(d.created_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export default function ProjectsPage() {
+  return (
+    <AuthGate>
+      <Projects />
+    </AuthGate>
+  );
+}

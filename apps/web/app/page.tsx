@@ -1,7 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAccount } from "@/lib/account";
+import { AccountBar } from "@/components/AccountBar";
+import { AuthGate } from "@/components/AuthGate";
 import { CompareSlider } from "@/components/CompareSlider";
 import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
@@ -17,6 +19,7 @@ import {
   createDesign,
   downloadImage,
   fileUrl,
+  getDesign,
   getPalettes,
   getStyles,
   MAX_VARIATIONS,
@@ -31,6 +34,15 @@ const ROOM_PATTERN = /^[A-Za-z][A-Za-z \-']{0,39}$/;
 const ROOM_SUGGESTIONS = ["bedroom", "living room", "kitchen", "dining room", "bathroom", "home office", "nursery"];
 
 export default function Home() {
+  return (
+    <AuthGate>
+      <Designer />
+    </AuthGate>
+  );
+}
+
+function Designer() {
+  const me = useAccount();
   const [library, setLibrary] = useState<StyleLibrary | null>(null);
   const [mode, setMode] = useState<Mode>("interior");
   const [styleKey, setStyleKey] = useState("");
@@ -60,6 +72,18 @@ export default function Home() {
     getPalettes()
       .then(setPalettes)
       .catch(() => setPalettes([])); // Auto and custom colours still work without presets
+
+    // Opened from the projects page: /?design=<id>
+    const id = new URLSearchParams(window.location.search).get("design");
+    if (id) {
+      getDesign(id)
+        .then((d) => {
+          setMode(d.mode);
+          setDesign(d);
+          setHistory([d]);
+        })
+        .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "That design could not be opened."));
+    }
   }, []);
 
   // Free the local preview when the photo changes.
@@ -82,9 +106,10 @@ export default function Home() {
   const chosenStyle = useMemo(() => styles.find((s) => s.key === styleKey), [styles, styleKey]);
   const roomValid = mode === "event" || ROOM_PATTERN.test(room.trim());
   const canGenerate = Boolean(file && chosenStyle && roomValid && !generating);
-  const actionLabel = `${mode === "interior" ? "Design this room" : "Decorate this venue"}${
-    variations > 1 ? ` (${variations} options)` : ""
-  }`;
+  const designCost = (me?.costs.design_option ?? 1) * variations;
+  const actionLabel = `${mode === "interior" ? "Design this room" : "Decorate this venue"} (${
+    variations > 1 ? `${variations} options, ` : ""
+  }${designCost} credit${designCost === 1 ? "" : "s"})`;
   const options = design?.batch_id
     ? history
         .filter((h) => h.batch_id === design.batch_id && h.kind === "style")
@@ -173,9 +198,7 @@ export default function Home() {
       <header className="masthead">
         <p className="wordmark">9Gear Atelier</p>
         <p className="masthead__line">Design any room or venue from a photo.</p>
-        <Link href="/studio" className="masthead__link">
-          Studio settings
-        </Link>
+        <AccountBar current="design" />
       </header>
 
       <div className="workspace">
@@ -334,7 +357,7 @@ export default function Home() {
                   Download image
                 </button>
               </div>
-              <RefineBox mode={design.mode} busy={generating} onApply={applyChange} />
+              <RefineBox mode={design.mode} busy={generating} onApply={applyChange} cost={me?.costs.refine} />
               <ReelPanel
                 key={`reel-${design.id}`}
                 designId={design.id}
@@ -343,12 +366,14 @@ export default function Home() {
               />
               <WalkthroughPanel
                 key={`walk-${design.id}`}
+                cost={me?.costs.walkthrough}
                 designId={design.id}
                 fileStem={`9gear-atelier-${design.style}`}
                 disabled={generating}
               />
               <DecorListPanel
                 key={design.id}
+                cost={me?.costs.items}
                 designId={design.id}
                 fileStem={`9gear-atelier-${design.style}`}
                 disabled={generating}

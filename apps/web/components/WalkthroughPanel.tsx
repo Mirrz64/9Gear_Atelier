@@ -16,9 +16,10 @@ type Props = {
   designId: string;
   fileStem: string;
   disabled?: boolean;
+  cost?: number;
 };
 
-export function WalkthroughPanel({ designId, fileStem, disabled }: Props) {
+export function WalkthroughPanel({ designId, fileStem, disabled, cost }: Props) {
   const [state, setState] = useState<WalkthroughStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -102,7 +103,7 @@ export function WalkthroughPanel({ designId, fileStem, disabled }: Props) {
               Download video
             </button>
             <button type="button" className="chip" disabled={disabled} onClick={() => start(true)}>
-              Make another take
+              Make another take{cost ? ` (${cost} credits)` : ""}
             </button>
           </div>
           <p className="decor__note">
@@ -117,7 +118,8 @@ export function WalkthroughPanel({ designId, fileStem, disabled }: Props) {
       ) : confirming ? (
         <div className="walk__confirm">
           <p className="decor__intro">
-            The video is made from this exact version, so finish any changes first. It takes 1 to 3 minutes.
+            The video is made from this exact version, so finish any changes first. It takes 1 to 3 minutes
+            {cost ? ` and uses ${cost} credits` : ""}. If it fails, the credits come back to you.
           </p>
           <div className="decor__buttons">
             <button type="button" className="decor__action" disabled={disabled} onClick={() => start()}>

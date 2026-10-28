@@ -39,6 +39,8 @@ path to see the design.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Health check |
+| GET | `/me` | Signed-in user, credit balance and costs |
+| GET | `/designs` | The signed-in user's designs |
 | GET | `/styles` | All styles for both modes, with their groups |
 | GET | `/palettes` | Preset colour palettes |
 | POST | `/palettes/extract` | Main colours from a fabric photo (aso-ebi match) |
@@ -68,3 +70,20 @@ npm run dev
 ```
 
 Open http://localhost:3000. Studio settings live at /studio and proposals at /proposal/<design id>.
+
+## Accounts and credits
+
+Sign-in uses Supabase. Until it is set up, run in **dev mode**: in `apps/api/.env` set
+`ATELIER_AUTH_MODE=dev`, and leave the Supabase values in `apps/web/.env.local` empty.
+
+To switch sign-in on:
+1. Create a project at supabase.com.
+2. In `apps/web/.env.local`, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   (Project Settings > API).
+3. In `apps/api/.env`, set `ATELIER_AUTH_MODE=supabase`, `SUPABASE_URL`, and `SUPABASE_JWT_SECRET`
+   if your project shows one under Project Settings > JWT.
+4. In Supabase, Authentication > URL Configuration: add `http://localhost:3000` as a redirect URL.
+
+Credits are charged before any paid AI call and refunded automatically if it fails.
+Admin commands (from `apps/api`): `python -m app.admin users`, `python -m app.admin grant <email> <credits>`,
+`python -m app.admin claim <email>`.

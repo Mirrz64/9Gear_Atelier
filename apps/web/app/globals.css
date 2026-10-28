@@ -1640,3 +1640,144 @@ select.field__input {
     object-fit: cover;
   }
 }
+
+/* account bar */
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-left: auto;
+}
+
+.account__link {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.account__link:hover,
+.account__link.is-current {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.account__credits {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--brass-tint);
+  font-size: var(--step--1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.account__credits.is-low {
+  background: var(--error-tint);
+  color: var(--error);
+}
+
+.page-title {
+  margin: 4px 0 18px;
+  font-family: var(--font-display);
+  font-size: var(--step-2);
+  font-weight: 400;
+}
+
+/* sign-in */
+
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+}
+
+.login__card {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+  padding: 28px;
+  background: var(--paper);
+  border-top: 4px solid var(--brass);
+  border-radius: var(--radius-lg);
+}
+
+.login__form,
+.login__sent {
+  display: grid;
+  gap: 10px;
+}
+
+.login__sent p {
+  margin: 0;
+}
+
+.login__google {
+  color: var(--ink);
+}
+
+.login__or {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  text-align: center;
+}
+
+/* projects */
+
+.projects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 10px;
+  overflow: hidden;
+  background: var(--paper);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.project img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  margin-bottom: 6px;
+}
+
+.project__name,
+.project__meta {
+  padding: 0 10px;
+}
+
+.project__name {
+  font-weight: 600;
+}
+
+.project__meta {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project:hover .project__name {
+  text-decoration: underline;
+}
+
+.project:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}

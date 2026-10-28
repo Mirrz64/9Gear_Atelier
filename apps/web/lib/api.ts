@@ -1,3 +1,5 @@
+import { accessToken } from "@/lib/supabase";
+
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
 
 export const MAX_UPLOAD_MB = 15;
@@ -53,6 +55,26 @@ export class ApiError extends Error {
 const UNREACHABLE =
   "Can't reach the design server. Check that the API is running on port 8000, then reload.";
 
+/** fetch() to our API with the signed-in user's token attached. */
+async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const token = await accessToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(url, { ...init, headers });
+}
+
+/** Tells the credit balance in the header to refresh after anything that may have spent credits. */
+export function creditsChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("atelier:credits"));
+}
+
+export type Me = {
+  id: string;
+  email: string;
+  credits: number;
+  costs: { design_option: number; refine: number; items: number; walkthrough: number };
+};
+
 export function fileUrl(path: string): string {
   return `${API_URL}${path}`;
 }
@@ -67,6 +89,12 @@ async function errorFrom(res: Response): Promise<ApiError> {
 
   if (res.status === 413) {
     return new ApiError(`That photo is over ${MAX_UPLOAD_MB} MB. Choose a smaller one.`, 413);
+  }
+  if (res.status === 401) {
+    return new ApiError("Your session has ended. Please sign in again.", 401);
+  }
+  if (res.status === 402 && typeof detail === "string") {
+    return new ApiError(`${detail} Buy more credits or ask us for a top-up.`, 402);
   }
   if (res.status === 502) {
     return new ApiError("The design service didn't return an image. Try again in a moment.", 502);
@@ -89,7 +117,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
 export async function getStyles(): Promise<StyleLibrary> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/styles`);
+    res = await authFetch(`${API_URL}/styles`);
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
@@ -100,7 +128,7 @@ export async function getStyles(): Promise<StyleLibrary> {
 export async function getPalettes(): Promise<Palette[]> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/palettes`);
+    res = await authFetch(`${API_URL}/palettes`);
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
@@ -134,12 +162,14 @@ export async function createDesign(input: {
 
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/designs`, { method: "POST", body: form });
+    res = await authFetch(`${API_URL}/designs`, { method: "POST", body: form });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
   if (!res.ok) throw await errorFrom(res);
-  return res.json();
+  const body = await res.json();
+  creditsChanged();
+  return body;
 }
 
 export async function refineDesign(designId: string, instruction: string): Promise<Design> {
@@ -148,12 +178,14 @@ export async function refineDesign(designId: string, instruction: string): Promi
 
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/designs/${designId}/refine`, { method: "POST", body: form });
+    res = await authFetch(`${API_URL}/designs/${designId}/refine`, { method: "POST", body: form });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
   if (!res.ok) throw await errorFrom(res);
-  return res.json();
+  const body = await res.json();
+  creditsChanged();
+  return body;
 }
 
 export type DecorItem = {
@@ -173,14 +205,16 @@ export type DecorList = {
 export async function getDecorList(designId: string, refresh = false): Promise<DecorList> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/designs/${designId}/items${refresh ? "?refresh=true" : ""}`, {
+    res = await authFetch(`${API_URL}/designs/${designId}/items${refresh ? "?refresh=true" : ""}`, {
       method: "POST",
     });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
   if (!res.ok) throw await errorFrom(res);
-  return res.json();
+  const body = await res.json();
+  creditsChanged();
+  return body;
 }
 
 export type WalkthroughStatus = {
@@ -193,7 +227,7 @@ export type WalkthroughStatus = {
 async function walkthroughCall(designId: string, init?: RequestInit, query = ""): Promise<WalkthroughStatus> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/designs/${designId}/walkthrough${query}`, init);
+    res = await authFetch(`${API_URL}/designs/${designId}/walkthrough${query}`, init);
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
@@ -210,8 +244,10 @@ export function getWalkthrough(designId: string): Promise<WalkthroughStatus> {
   return walkthroughCall(designId);
 }
 
-export function startWalkthrough(designId: string, refresh = false): Promise<WalkthroughStatus> {
-  return walkthroughCall(designId, { method: "POST" }, refresh ? "?refresh=true" : "");
+export async function startWalkthrough(designId: string, refresh = false): Promise<WalkthroughStatus> {
+  const status = await walkthroughCall(designId, { method: "POST" }, refresh ? "?refresh=true" : "");
+  creditsChanged();
+  return status;
 }
 
 export type ExtractedColour = { hex: string; name: string };
@@ -221,7 +257,7 @@ export async function extractColours(file: File): Promise<ExtractedColour[]> {
   form.append("image", file);
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/palettes/extract`, { method: "POST", body: form });
+    res = await authFetch(`${API_URL}/palettes/extract`, { method: "POST", body: form });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
@@ -232,7 +268,7 @@ export async function extractColours(file: File): Promise<ExtractedColour[]> {
 export async function makeReel(designId: string, refresh = false): Promise<{ video_url: string }> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/designs/${designId}/reel${refresh ? "?refresh=true" : ""}`, { method: "POST" });
+    res = await authFetch(`${API_URL}/designs/${designId}/reel${refresh ? "?refresh=true" : ""}`, { method: "POST" });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
@@ -307,7 +343,7 @@ export type Proposal = {
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, init);
+    res = await authFetch(`${API_URL}${path}`, init);
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
@@ -320,6 +356,10 @@ const json = (method: string, body: unknown): RequestInit => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+
+export const getMe = () => call<Me>("/me");
+export const getMyDesigns = () => call<{ designs: (Partial<Design> & { id: string; image_url: string; created_at: number })[] }>("/designs");
+export const getDesign = (designId: string) => call<Design>(`/designs/${designId}`);
 
 export const getStudio = () => call<Studio>("/studio");
 export const saveStudio = (studio: Studio) => call<Studio>("/studio", json("PUT", studio));

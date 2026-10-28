@@ -1,0 +1,151 @@
+"""Users, credits and the list of each user's designs.
+
+Credits are a ledger: every grant, charge and refund is a row, and the balance is their sum.
+That keeps a full history and makes refunds trivial. SQLite locally; the same tables move to
+Postgres (Supabase) when the app is deployed.
+"""
+
+import os
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+COSTS = {
+    "design_option": int(os.getenv("ATELIER_CREDITS_DESIGN", "1")),
+    "refine": int(os.getenv("ATELIER_CREDITS_REFINE", "1")),
+    "items": int(os.getenv("ATELIER_CREDITS_ITEMS", "1")),
+    "walkthrough": int(os.getenv("ATELIER_CREDITS_WALKTHROUGH", "10")),
+}
+STARTER_CREDITS = int(os.getenv("ATELIER_STARTER_CREDITS", "20"))
+
+_db_path: Path | None = None
+
+
+class InsufficientCredits(Exception):
+    def __init__(self, needed: int, balance: int):
+        self.needed, self.balance = needed, balance
+        super().__init__(f"This needs {needed} credit{'s' if needed != 1 else ''} and you have {balance}.")
+
+
+def init(path: Path) -> None:
+    global _db_path
+    _db_path = path
+    with _connect() as db:
+        db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY, email TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS ledger (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, delta INTEGER NOT NULL,
+                reason TEXT NOT NULL, ref TEXT, created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ledger_user ON ledger(user_id);
+            CREATE TABLE IF NOT EXISTS designs (
+                id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, kind TEXT, mode TEXT, style TEXT,
+                room TEXT, palette TEXT, instruction TEXT, image_url TEXT, created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS designs_owner ON designs(owner_id, created_at);
+            """
+        )
+
+
+@contextmanager
+def _connect():
+    if _db_path is None:
+        raise RuntimeError("accounts.init() has not been called")
+    db = sqlite3.connect(_db_path, timeout=10, isolation_level=None)  # we manage transactions
+    db.row_factory = sqlite3.Row
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _balance(db, user_id: str) -> int:
+    return db.execute("SELECT COALESCE(SUM(delta), 0) FROM ledger WHERE user_id = ?", (user_id,)).fetchone()[0]
+
+
+def ensure_user(user_id: str, email: str) -> None:
+    """First time we see someone, create them and give them starter credits."""
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
+            now = time.time()
+            db.execute("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)", (user_id, email, now))
+            if STARTER_CREDITS:
+                db.execute(
+                    "INSERT INTO ledger (user_id, delta, reason, created_at) VALUES (?, ?, 'starter', ?)",
+                    (user_id, STARTER_CREDITS, now),
+                )
+        elif email:
+            db.execute("UPDATE users SET email = ? WHERE id = ? AND email != ?", (email, user_id, email))
+        db.execute("COMMIT")
+
+
+def balance(user_id: str) -> int:
+    with _connect() as db:
+        return _balance(db, user_id)
+
+
+def charge(user_id: str, amount: int, reason: str, ref: str | None = None) -> int:
+    """Take credits before doing paid work. Locked so two quick clicks can't overspend."""
+    if amount <= 0:
+        return balance(user_id)
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = _balance(db, user_id)
+        if current < amount:
+            db.execute("ROLLBACK")
+            raise InsufficientCredits(amount, current)
+        db.execute(
+            "INSERT INTO ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)",
+            (user_id, -amount, reason, ref, time.time()),
+        )
+        db.execute("COMMIT")
+        return current - amount
+
+
+def credit(user_id: str, amount: int, reason: str, ref: str | None = None) -> int:
+    """Add credits: refunds, purchases and grants."""
+    with _connect() as db:
+        db.execute(
+            "INSERT INTO ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)",
+            (user_id, amount, reason, ref, time.time()),
+        )
+        return _balance(db, user_id)
+
+
+def record_design(record: dict, owner_id: str) -> None:
+    with _connect() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO designs (id, owner_id, kind, mode, style, room, palette, instruction, image_url, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (record["id"], owner_id, record.get("kind"), record.get("mode"), record.get("style"), record.get("room"),
+             record.get("palette"), record.get("instruction"), record.get("image_url"), record.get("created_at", time.time())),
+        )
+
+
+def list_designs(owner_id: str, limit: int = 60, before: float | None = None) -> list[dict]:
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT * FROM designs WHERE owner_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?",
+            (owner_id, before or 1e12, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def find_user(email_or_id: str) -> dict | None:
+    with _connect() as db:
+        row = db.execute("SELECT * FROM users WHERE id = ? OR lower(email) = lower(?)", (email_or_id, email_or_id)).fetchone()
+        return dict(row) if row else None
+
+
+def all_users() -> list[dict]:
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT u.id, u.email, COALESCE(SUM(l.delta), 0) AS credits FROM users u"
+            " LEFT JOIN ledger l ON l.user_id = u.id GROUP BY u.id ORDER BY u.created_at"
+        ).fetchall()
+        return [dict(r) for r in rows]

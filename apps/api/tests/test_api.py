@@ -4,7 +4,11 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.main import app, get_router
+import time
+
+import jwt
+
+from app.main import accounts, app, get_router
 from atelier_engine import ModelRouter
 from atelier_engine.providers import ProviderError
 
@@ -26,11 +30,20 @@ def jpeg():
     return buf.getvalue()
 
 
+def token(user_id="user-a", email="a@example.com"):
+    claims = {"sub": user_id, "email": email, "aud": "authenticated", "exp": int(time.time()) + 3600}
+    return jwt.encode(claims, "test-secret-for-pytest-only-0123456789", algorithm="HS256")
+
+
+def auth(user_id="user-a", email="a@example.com"):
+    return {"Authorization": f"Bearer {token(user_id, email)}"}
+
+
 @pytest.fixture
 def client():
     provider = FakeProvider()
     app.dependency_overrides[get_router] = lambda: ModelRouter([provider])
-    yield TestClient(app), provider
+    yield TestClient(app, headers=auth()), provider
     app.dependency_overrides.clear()
 
 
@@ -78,7 +91,7 @@ def test_not_an_image(client):
 def test_all_providers_down():
     app.dependency_overrides[get_router] = lambda: ModelRouter([FakeProvider(fail=True)])
     try:
-        assert post(TestClient(app)).status_code == 502
+        assert post(TestClient(app, headers=auth())).status_code == 502
     finally:
         app.dependency_overrides.clear()
 
@@ -328,3 +341,82 @@ def test_quote_from_decor_list_and_proposal(client):
     assert p["studio"]["vat_percent"] == 20
     assert p["quote"]["client_name"] == "Mrs Adeyemi"
     assert len(p["items"]["items"]) == 2 and p["before_url"].endswith("original.png")
+
+
+
+# ---------- accounts, ownership and credits ----------
+
+
+def test_signed_out_requests_are_refused():
+    anon = TestClient(app)
+    assert anon.get("/me").status_code == 401
+    assert anon.get("/studio").status_code == 401
+    assert post(anon).status_code == 401
+    bad = TestClient(app, headers={"Authorization": "Bearer not-a-real-token"})
+    assert bad.get("/me").status_code == 401
+    assert anon.get("/styles").status_code == 200  # public catalogue stays open
+
+
+def test_new_users_get_starter_credits_and_see_costs():
+    c = TestClient(app, headers=auth("user-new", "new@example.com"))
+    me = c.get("/me").json()
+    assert me["email"] == "new@example.com" and me["credits"] == 1000
+    assert me["costs"]["walkthrough"] >= me["costs"]["design_option"]
+
+
+def test_designs_are_private_to_their_owner(client):
+    c, _ = client
+    design = first(post(c))
+    other = TestClient(app, headers=auth("user-b", "b@example.com"))
+    assert other.get(f"/designs/{design['id']}").status_code == 404
+    assert other.post(f"/designs/{design['id']}/refine", data={"instruction": "add a rug"}).status_code == 404
+    assert other.post(f"/designs/{design['id']}/quote").status_code == 404
+    assert design["id"] in [d["id"] for d in c.get("/designs").json()["designs"]]
+    assert design["id"] not in [d["id"] for d in other.get("/designs").json()["designs"]]
+    # the proposal link stays shareable without signing in
+    assert TestClient(app).get(f"/designs/{design['id']}/proposal").status_code == 200
+
+
+def test_studios_are_separate(client):
+    c, _ = client
+    c.put("/studio", json={"business_name": "Studio A"})
+    other = TestClient(app, headers=auth("user-c", "c@example.com"))
+    assert other.get("/studio").json()["business_name"] != "Studio A"
+
+
+def test_credits_are_charged_and_refunded():
+    provider = FakeProvider()
+    app.dependency_overrides[get_router] = lambda: ModelRouter([provider])
+    try:
+        c = TestClient(app, headers=auth("user-credits", "credits@example.com"))
+        start = c.get("/me").json()["credits"]
+        post(c, variations="2")
+        assert c.get("/me").json()["credits"] == start - 2
+
+        app.dependency_overrides[get_router] = lambda: ModelRouter([FakeProvider(fail=True)])
+        assert post(c).status_code == 502
+        assert c.get("/me").json()["credits"] == start - 2  # failed attempt refunded
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_not_enough_credits_is_402_and_costs_nothing():
+    provider = FakeProvider()
+    app.dependency_overrides[get_router] = lambda: ModelRouter([provider])
+    try:
+        c = TestClient(app, headers=auth("user-poor", "poor@example.com"))
+        balance = c.get("/me").json()["credits"]
+        accounts.charge("user-poor", balance, "test drain")
+        r = post(c)
+        assert r.status_code == 402 and "credit" in r.json()["detail"]
+        assert provider.calls == 0
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_private_files_are_not_served(client):
+    c, _ = client
+    design = first(post(c))
+    assert c.get(design["image_url"]).status_code == 200
+    assert c.get(f"/files/{design['id']}/design.json").status_code == 404
+    assert c.get("/files/atelier.db").status_code == 404

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AccountBar } from "@/components/AccountBar";
+import { AuthGate } from "@/components/AuthGate";
 import {
   ApiError,
   CURRENCIES,
@@ -16,6 +18,14 @@ import {
 } from "@/lib/api";
 
 export default function StudioPage() {
+  return (
+    <AuthGate>
+      <StudioSettings />
+    </AuthGate>
+  );
+}
+
+function StudioSettings() {
   const [studio, setStudio] = useState<Studio | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -77,6 +87,7 @@ export default function StudioPage() {
           9Gear Atelier
         </Link>
         <p className="masthead__line">Studio settings</p>
+        <AccountBar current="studio" />
       </header>
 
       <div className="studio">

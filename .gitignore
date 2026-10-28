@@ -23,5 +23,7 @@ Thumbs.db
 
 # api local storage (uploads and generated designs)
 apps/api/storage/
+# api private data: accounts and credits
+apps/api/data/
 .pytest_cache/
 *.egg-info/

@@ -7,6 +7,7 @@ type Props = {
   designId: string;
   fileStem: string;
   disabled?: boolean;
+  cost?: number;
 };
 
 function groupByCategory(items: DecorItem[]): [string, DecorItem[]][] {
@@ -41,7 +42,7 @@ function asCsv(list: DecorList): string {
   return rows.map((r) => r.map(cell).join(",")).join("\r\n");
 }
 
-export function DecorListPanel({ designId, fileStem, disabled }: Props) {
+export function DecorListPanel({ designId, fileStem, disabled, cost }: Props) {
   const [list, setList] = useState<DecorList | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export function DecorListPanel({ designId, fileStem, disabled }: Props) {
         <div className="decor__start">
           <p className="decor__intro">Get an itemised list of everything in this design, ready to quote from.</p>
           <button type="button" className="decor__action" disabled={disabled || loading} onClick={() => load()}>
-            {loading ? "Listing items…" : "List the items"}
+            {loading ? "Listing items…" : `List the items${cost ? ` (${cost} credit${cost === 1 ? "" : "s"})` : ""}`}
           </button>
         </div>
       )}
@@ -133,7 +134,7 @@ export function DecorListPanel({ designId, fileStem, disabled }: Props) {
               Download CSV
             </button>
             <button type="button" className="chip" disabled={disabled || loading} onClick={() => load(true)}>
-              {loading ? "Listing items…" : "Make the list again"}
+              {loading ? "Listing items…" : `Make the list again${cost ? ` (${cost} credit${cost === 1 ? "" : "s"})` : ""}`}
             </button>
           </div>
         </>

@@ -12,9 +12,10 @@ type Props = {
   mode: Mode;
   busy: boolean;
   onApply: (instruction: string) => Promise<boolean>;
+  cost?: number;
 };
 
-export function RefineBox({ mode, busy, onApply }: Props) {
+export function RefineBox({ mode, busy, onApply, cost }: Props) {
   const [text, setText] = useState("");
   const trimmed = text.trim();
   const canApply = trimmed.length >= 3 && !busy;
@@ -43,7 +44,7 @@ export function RefineBox({ mode, busy, onApply }: Props) {
           className="refine__input"
         />
         <button type="submit" className="refine__apply" disabled={!canApply}>
-          Apply change
+          Apply change{cost ? ` (${cost} credit${cost === 1 ? "" : "s"})` : ""}
         </button>
       </div>
       <div className="refine__ideas">
