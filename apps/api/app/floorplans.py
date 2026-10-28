@@ -1,0 +1,171 @@
+"""Floor plans: read a plan image into rooms, let the user confirm them, and keep them for 3D.
+
+Reading a plan is a paid AI call, charged up front and refunded on failure like the others.
+Confirming or editing the layout afterwards is free. See docs/decisions/003.
+
+Mounted from main.py with:
+    app.include_router(build_router(signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR))
+"""
+
+import json
+import os
+import re
+import time
+import uuid
+from functools import lru_cache
+from pathlib import Path
+from typing import Callable
+
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+
+from atelier_engine import (
+    Analyst, FloorplanError, InvalidImage, ProviderError, ProviderNotConfigured, clean_layout,
+    load_image, read_floorplan,
+)
+from atelier_engine.providers import OpenAIAnalyst
+
+from app import accounts
+
+COST_KEY = "floorplan"
+accounts.COSTS.setdefault(COST_KEY, int(os.getenv("ATELIER_CREDITS_FLOORPLAN", "2")))
+
+MAX_UPLOAD = 15 * 1024 * 1024
+_ID = re.compile(r"^[a-f0-9]{32}$")
+
+
+@lru_cache(maxsize=1)
+def _analyst_from_env() -> Analyst:
+    # Plans have small print, so this can point at a stronger model than the decor list uses.
+    return OpenAIAnalyst(model=os.getenv("OPENAI_FLOORPLAN_MODEL") or None)
+
+
+def get_plan_analyst() -> Analyst:
+    try:
+        return _analyst_from_env()
+    except ProviderNotConfigured as exc:
+        raise HTTPException(503, f"No vision provider configured: {exc}") from exc
+
+
+def build_router(
+    *,
+    signed_in: Callable,
+    charge: Callable,
+    storage_dir: Path,
+    analyst_dependency: Callable = get_plan_analyst,
+) -> APIRouter:
+    router = APIRouter(prefix="/floorplans", tags=["floor plans"])
+    plans_dir = Path(storage_dir) / "floorplans"
+    plans_dir.mkdir(parents=True, exist_ok=True)
+
+    def _path(plan_id: str) -> Path:
+        return plans_dir / plan_id / "plan.json"
+
+    def _write(record: dict) -> None:
+        _path(record["id"]).write_text(json.dumps(record, indent=2), encoding="utf-8")
+
+    def _public(record: dict) -> dict:
+        body = {k: v for k, v in record.items() if k != "owner_id"}
+        body["image_url"] = f"/files/floorplans/{record['id']}/plan.png"
+        return body
+
+    def _load_owned(plan_id: str, user) -> dict:
+        if not _ID.match(plan_id) or not _path(plan_id).exists():
+            raise HTTPException(404, "Floor plan not found.")
+        record = json.loads(_path(plan_id).read_text(encoding="utf-8"))
+        if record.get("owner_id") != user.id:
+            raise HTTPException(404, "Floor plan not found.")  # don't reveal other people's plans
+        return record
+
+    @router.post("")
+    async def upload_floorplan(
+        image: UploadFile = File(..., description="A floor plan, PNG or JPEG"),
+        name: str = Form("", description="Optional name, e.g. the property address"),
+        analyst: Analyst = Depends(analyst_dependency),
+        user=Depends(signed_in),
+    ):
+        data = await image.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Floor plans must be under 15 MB.")
+        try:
+            # plans have small print, so keep more detail than the 1536px used for room photos
+            plan_image = load_image(data, max_side=2000)
+        except InvalidImage as exc:
+            raise HTTPException(422, "That file isn't a readable image. Upload a PNG or JPEG of the plan.") from exc
+
+        plan_id = uuid.uuid4().hex
+        cost = accounts.COSTS[COST_KEY]
+        charge(user, cost, COST_KEY, plan_id)
+        try:
+            layout = await run_in_threadpool(read_floorplan, plan_image, analyst)
+        except Exception as exc:
+            accounts.credit(user.id, cost, "refund", plan_id)
+            if isinstance(exc, FloorplanError):
+                raise HTTPException(
+                    502, f"{exc} Try a clearer image of the plan. Your credits have been refunded."
+                ) from exc
+            if isinstance(exc, ProviderError):
+                raise HTTPException(502, "The plan could not be read. Your credits have been refunded.") from exc
+            raise
+
+        folder = plans_dir / plan_id
+        folder.mkdir(parents=True, exist_ok=True)
+        plan_image.convert("RGB").save(folder / "plan.png", format="PNG")
+        now = time.time()
+        record = {
+            "id": plan_id,
+            "owner_id": user.id,
+            "name": re.sub(r"\s+", " ", name).strip()[:80] or "Untitled floor plan",
+            "created_at": now,
+            "updated_at": now,
+            "confirmed": False,
+            "layout": layout.to_dict(),
+        }
+        _write(record)
+        return _public(record)
+
+    @router.get("")
+    def list_floorplans(user=Depends(signed_in)):
+        plans = []
+        for path in plans_dir.glob("*/plan.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if record.get("owner_id") == user.id:
+                body = _public(record)
+                body["room_count"] = len(record["layout"]["rooms"])
+                body.pop("layout")
+                plans.append(body)
+        plans.sort(key=lambda p: p["created_at"], reverse=True)
+        return {"floorplans": plans}
+
+    @router.get("/{plan_id}")
+    def get_floorplan(plan_id: str, user=Depends(signed_in)):
+        return _public(_load_owned(plan_id, user))
+
+    @router.put("/{plan_id}")
+    def save_floorplan(plan_id: str, data: dict = Body(...), user=Depends(signed_in)):
+        """Save the user's checked layout. Saving marks it confirmed; it's free."""
+        record = _load_owned(plan_id, user)
+        if "layout" in data:
+            try:
+                record["layout"] = clean_layout(data["layout"]).to_dict()
+            except FloorplanError as exc:
+                raise HTTPException(422, f"{exc} Add at least one room before saving.") from exc
+            record["confirmed"] = True
+        if isinstance(data.get("name"), str) and data["name"].strip():
+            record["name"] = re.sub(r"\s+", " ", data["name"]).strip()[:80]
+        record["updated_at"] = time.time()
+        _write(record)
+        return _public(record)
+
+    @router.delete("/{plan_id}", status_code=204)
+    def delete_floorplan(plan_id: str, user=Depends(signed_in)):
+        _load_owned(plan_id, user)
+        folder = plans_dir / plan_id
+        for child in folder.iterdir():
+            child.unlink()
+        folder.rmdir()
+
+    return router

@@ -1,0 +1,330 @@
+/* Floor plans to 3D. Uses the ink / plaster / brass tokens from globals.css. */
+
+.sectionTitle {
+  margin: 0 0 6px;
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+.upload {
+  display: grid;
+  gap: 12px;
+  max-width: 720px;
+  margin-bottom: 32px;
+  padding: 20px;
+  background: var(--paper);
+  border-top: 4px solid var(--brass);
+  border-radius: var(--radius-lg);
+}
+
+.uploadRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.thumb {
+  background: #fff;
+  object-fit: contain !important;
+}
+
+.back {
+  margin: 0 0 4px;
+  font-size: var(--step--1);
+}
+
+.back a {
+  color: var(--ink-soft);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+
+.badge,
+.badgeOk {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--step--1);
+  font-weight: 600;
+  background: var(--brass-tint);
+}
+
+.badgeOk {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* segmented buttons, shared by tabs, editor floors and viewer settings */
+
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 0 14px;
+  padding: 3px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+}
+
+.seg button {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* check layout */
+
+.checkGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.original {
+  position: sticky;
+  top: 16px;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.original img {
+  width: 100%;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.editor {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.editor .seg {
+  margin: 0;
+  justify-self: start;
+}
+
+.preview {
+  width: 100%;
+  max-height: 340px;
+  background: var(--paper);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.previewRoom {
+  cursor: pointer;
+}
+
+.previewRoom text {
+  fill: var(--ink);
+  font-family: var(--font-body);
+  pointer-events: none;
+}
+
+.issues {
+  padding: 12px 14px;
+  background: var(--brass-tint);
+  border-radius: var(--radius-sm);
+}
+
+.issues h3 {
+  margin: 0 0 6px;
+  font-size: var(--step-0);
+}
+
+.issues ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.issues button {
+  padding: 2px 0;
+  text-align: left;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.rooms {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+
+.rooms th {
+  padding: 6px 6px;
+  color: var(--ink-soft);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1.5px solid var(--line);
+}
+
+.rooms td {
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.rooms input,
+.rooms select {
+  padding: 6px 8px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.rowSelected td {
+  background: var(--brass-tint);
+}
+
+.name {
+  width: 100%;
+  min-width: 130px;
+}
+
+.num {
+  width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+.printed {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.editorFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ceiling {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.ceiling input {
+  padding: 6px 8px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+/* 3D viewer */
+
+.viewer {
+  display: grid;
+  gap: 4px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
+.stage {
+  position: relative;
+  height: min(70vh, 640px);
+  min-height: 360px;
+  overflow: hidden;
+  touch-action: none;
+  background: var(--plaster);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.labelSelected {
+  background: var(--brass);
+  box-shadow: none;
+  color: #fff;
+}
+
+.stageMessage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+@media (max-width: 860px) {
+  .checkGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .original {
+    position: static;
+  }
+
+  .stage {
+    height: 60svh;
+  }
+}

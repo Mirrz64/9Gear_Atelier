@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAccount } from "@/lib/account";
 import { AUTH_ENABLED, supabase } from "@/lib/supabase";
 
-export function AccountBar({ current }: { current?: "design" | "projects" | "studio" }) {
+export function AccountBar({ current }: { current?: "design" | "projects" | "studio" | "floorplans" }) {
   const me = useAccount();
   const router = useRouter();
 
@@ -24,6 +24,9 @@ export function AccountBar({ current }: { current?: "design" | "projects" | "stu
       </Link>
       <Link href="/studio" className={`account__link${current === "studio" ? " is-current" : ""}`}>
         Studio
+      </Link>
+      <Link href="/floorplans" className={`account__link${current === "floorplans" ? " is-current" : ""}`}>
+        Floor plans
       </Link>
       {me && (
         <span className={`account__credits${me.credits < 3 ? " is-low" : ""}`} title={me.email}>

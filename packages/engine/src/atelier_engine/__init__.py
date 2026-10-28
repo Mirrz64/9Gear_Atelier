@@ -46,3 +46,13 @@ __all__ = [
     "Style", "StyleNotFound", "build_prompt", "generate_design", "get_style", "list_styles",
     "load_image", "to_png_bytes", "validate_request",
 ]
+
+from .floorplan import (  # noqa: E402
+    KINDS as ROOM_KINDS, Door, FloorplanError, Layout, Room, build_floorplan_prompt, clean_layout,
+    guess_kind, parse_floorplan, read_floorplan,
+)
+
+__all__ += [
+    "ROOM_KINDS", "Door", "FloorplanError", "Layout", "Room", "build_floorplan_prompt", "clean_layout",
+    "guess_kind", "parse_floorplan", "read_floorplan",
+]

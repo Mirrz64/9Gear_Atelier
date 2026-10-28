@@ -627,3 +627,10 @@ def get_design(design_id: str, user: User = Depends(signed_in)):
     record.pop("owner_id", None)
     record.pop("prompt", None)  # internal prompt wording stays server-side
     return record
+
+
+# ---------- floor plans to 3D (decision 003) ----------
+
+from app.floorplans import build_router as _floorplans_router  # noqa: E402
+
+app.include_router(_floorplans_router(signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR))
