@@ -1,0 +1,44 @@
+# Render blueprint for the 9Gear Atelier API (docs/deploy.md).
+# Render reads this when you create a Blueprint from the GitHub repo.
+# Variables marked "sync: false" are asked for once, in Render, and never stored in git.
+services:
+  - type: web
+    name: 9gear-atelier-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    region: frankfurt          # EU, close to the Supabase project in Ireland
+    plan: starter              # persistent disks need a paid instance
+    healthCheckPath: /health
+    autoDeploy: true           # every push to main redeploys
+    disk:
+      name: atelier-data
+      mountPath: /data         # database and images live here and survive deploys
+      sizeGB: 5
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_IMAGE_MODEL
+        sync: false
+      - key: OPENAI_VISION_MODEL
+        sync: false
+      - key: FAL_KEY
+        sync: false
+      - key: FAL_VIDEO_MODEL
+        sync: false
+      - key: ATELIER_PROVIDERS
+        sync: false
+      - key: SUPABASE_URL
+        value: https://jscbfribujvleerfschb.supabase.co
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: ATELIER_WEB_URL
+        sync: false
+      - key: ATELIER_CORS_ORIGINS
+        sync: false
+      - key: ATELIER_STARTER_CREDITS
+        value: "20"
