@@ -39,6 +39,9 @@ path to see the design.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Health check |
+| GET | `/billing/packs` | Credit packs and prices |
+| POST | `/billing/checkout` | Start a Stripe or Paystack checkout |
+| POST | `/billing/orders/{id}/confirm` | Check a payment and add its credits |
 | GET | `/me` | Signed-in user, credit balance and costs |
 | GET | `/designs` | The signed-in user's designs |
 | GET | `/styles` | All styles for both modes, with their groups |
@@ -87,3 +90,19 @@ To switch sign-in on:
 Credits are charged before any paid AI call and refunded automatically if it fails.
 Admin commands (from `apps/api`): `python -m app.admin users`, `python -m app.admin grant <email> <credits>`,
 `python -m app.admin claim <email>`.
+
+## Buying credits
+
+Stripe (pounds) and Paystack (naira). See `docs/decisions/004-payments.md`.
+
+1. Add test keys to `apps/api/.env`: `STRIPE_SECRET_KEY` (sk_test_...) and `PAYSTACK_SECRET_KEY` (sk_test_...).
+2. Open **Credits** in the app, choose a pack and pay with a test card
+   (Stripe: 4242 4242 4242 4242, any future date and CVC; Paystack shows its test cards on the checkout page).
+3. When you return to the app, the payment is checked with the provider and the credits are added.
+
+Webhooks are a backup for buyers who close the tab before returning. Locally, run
+`stripe listen --forward-to localhost:8000/billing/webhooks/stripe` and put the whsec_ secret it prints in
+`STRIPE_WEBHOOK_SECRET`. Paystack webhooks need a public address, so set them up after deploying:
+`https://<your-api>/billing/webhooks/paystack`.
+
+Packs and prices: `ATELIER_PACKS` in `apps/api/.env`, in pounds and naira.

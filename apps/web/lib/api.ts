@@ -361,6 +361,32 @@ export const getMe = () => call<Me>("/me");
 export const getMyDesigns = () => call<{ designs: (Partial<Design> & { id: string; image_url: string; created_at: number })[] }>("/designs");
 export const getDesign = (designId: string) => call<Design>(`/designs/${designId}`);
 
+export type Pack = { key: string; name: string; credits: number; prices: Record<string, number> };
+export type PayProvider = { key: "stripe" | "paystack"; currency: string };
+export type Order = {
+  id: string;
+  provider: string;
+  pack: string;
+  credits: number;
+  amount_minor: number;
+  currency: string;
+  status: "pending" | "paid" | "failed" | "mismatch";
+  created_at: number;
+};
+
+export const getPacks = () => call<{ packs: Pack[]; providers: PayProvider[] }>("/billing/packs");
+export const startCheckout = (pack: string, provider: string) =>
+  call<{ order_id: string; url: string }>("/billing/checkout", json("POST", { pack, provider }));
+export async function confirmOrder(orderId: string) {
+  const body = await call<{ order: Order; status: Order["status"]; credits: number }>(
+    `/billing/orders/${orderId}/confirm`,
+    { method: "POST" },
+  );
+  creditsChanged();
+  return body;
+}
+export const getOrders = () => call<{ orders: Order[] }>("/billing/orders");
+
 export const getStudio = () => call<Studio>("/studio");
 export const saveStudio = (studio: Studio) => call<Studio>("/studio", json("PUT", studio));
 export const deleteLogo = () => call<Studio>("/studio/logo", { method: "DELETE" });

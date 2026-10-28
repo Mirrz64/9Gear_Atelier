@@ -29,9 +29,9 @@ export function AccountBar({ current }: { current?: "design" | "projects" | "stu
         Floor plans
       </Link>
       {me && (
-        <span className={`account__credits${me.credits < 3 ? " is-low" : ""}`} title={me.email}>
+        <Link href="/credits" className={`account__credits${me.credits < 3 ? " is-low" : ""}`} title="Buy credits">
           {me.credits} credit{me.credits === 1 ? "" : "s"}
-        </span>
+        </Link>
       )}
       {AUTH_ENABLED && (
         <button type="button" className="text-button" onClick={signOut}>

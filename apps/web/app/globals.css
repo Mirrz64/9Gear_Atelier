@@ -1666,6 +1666,8 @@ select.field__input {
 }
 
 .account__credits {
+  color: var(--ink);
+  text-decoration: none;
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--brass-tint);
@@ -1780,4 +1782,120 @@ select.field__input {
 .project:focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: 2px;
+}
+
+/* credits */
+
+.credits__balance {
+  margin: -8px 0 16px;
+  color: var(--ink-soft);
+}
+
+.credits__notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--brass);
+  background: var(--brass-tint);
+}
+
+.credits__notice.is-good {
+  border-color: #3b7a57;
+  background: #e5f1ea;
+}
+
+.credits__notice.is-bad {
+  border-color: var(--error);
+  background: var(--error-tint);
+  color: var(--error);
+}
+
+.credits__pay {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.credits__pay-option {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+
+.credits__pay-option.is-on {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 1.5px var(--brass);
+}
+
+.credits__pay-title {
+  font-weight: 600;
+}
+
+.credits__pay-detail {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.packs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.pack {
+  display: grid;
+  gap: 4px;
+  padding: 20px;
+  background: var(--paper);
+  border-top: 4px solid var(--brass);
+  border-radius: var(--radius-lg);
+}
+
+.pack p {
+  margin: 0;
+}
+
+.pack__name {
+  font-family: var(--font-display);
+  font-size: var(--step-1);
+}
+
+.pack__credits {
+  color: var(--ink-soft);
+}
+
+.pack__price {
+  margin-top: 8px !important;
+  font-size: var(--step-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pack__unit {
+  margin-bottom: 12px !important;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.credits__costs,
+.credits__history {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 20px;
+  background: var(--paper);
+  border-radius: var(--radius-lg);
+}
+
+.credits__costs ul {
+  margin: 0;
+  padding-left: 18px;
 }

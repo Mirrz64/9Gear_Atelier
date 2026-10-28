@@ -629,6 +629,13 @@ def get_design(design_id: str, user: User = Depends(signed_in)):
     return record
 
 
+# ---------- buying credits (Stripe for GBP, Paystack for NGN) ----------
+
+from app.billing import build_router as _billing_router  # noqa: E402
+
+app.include_router(_billing_router(signed_in=signed_in))
+
+
 # ---------- floor plans to 3D (decision 003) ----------
 
 from app.floorplans import build_router as _floorplans_router  # noqa: E402

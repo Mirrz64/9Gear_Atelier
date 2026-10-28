@@ -47,6 +47,12 @@ def init(path: Path) -> None:
                 room TEXT, palette TEXT, instruction TEXT, image_url TEXT, created_at REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS designs_owner ON designs(owner_id, created_at);
+            CREATE TABLE IF NOT EXISTS orders (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, provider TEXT NOT NULL, pack TEXT NOT NULL,
+                credits INTEGER NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL,
+                status TEXT NOT NULL, provider_ref TEXT, created_at REAL NOT NULL, paid_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, created_at);
             """
         )
 
@@ -149,3 +155,73 @@ def all_users() -> list[dict]:
             " LEFT JOIN ledger l ON l.user_id = u.id GROUP BY u.id ORDER BY u.created_at"
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+# ---------- orders (buying credits) ----------
+
+
+def create_order(order_id: str, user_id: str, provider: str, pack: str, credits: int,
+                 amount_minor: int, currency: str) -> dict:
+    with _connect() as db:
+        db.execute(
+            "INSERT INTO orders (id, user_id, provider, pack, credits, amount_minor, currency, status, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+            (order_id, user_id, provider, pack, credits, amount_minor, currency.upper(), time.time()),
+        )
+    return get_order(order_id)
+
+
+def set_provider_ref(order_id: str, ref: str) -> None:
+    with _connect() as db:
+        db.execute("UPDATE orders SET provider_ref = ? WHERE id = ?", (ref, order_id))
+
+
+def get_order(order_id: str) -> dict | None:
+    with _connect() as db:
+        row = db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def list_orders(user_id: str, limit: int = 30) -> list[dict]:
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT ?", (user_id, limit)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def fulfil_order(order_id: str, paid_minor: int, currency: str) -> str:
+    """Add an order's credits exactly once. Returns the order's status afterwards.
+
+    Called from the checkout return page and from provider webhooks, possibly at the same moment,
+    so the check and the credit happen in one locked transaction. The amount actually paid must
+    match the order, so a tampered or partial payment never adds credits."""
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if row is None:
+            db.execute("ROLLBACK")
+            return "unknown"
+        # "failed" is only our guess (an expired page, a cancelled tab). If the provider later confirms
+        # a real payment, it must still be honoured. "paid" and "mismatch" are final.
+        if row["status"] not in ("pending", "failed"):
+            db.execute("ROLLBACK")
+            return row["status"]
+        if int(paid_minor) != row["amount_minor"] or currency.upper() != row["currency"]:
+            db.execute("UPDATE orders SET status = 'mismatch' WHERE id = ?", (order_id,))
+            db.execute("COMMIT")
+            return "mismatch"
+        now = time.time()
+        db.execute("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?", (now, order_id))
+        db.execute(
+            "INSERT INTO ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, 'purchase', ?, ?)",
+            (row["user_id"], row["credits"], order_id, now),
+        )
+        db.execute("COMMIT")
+        return "paid"
+
+
+def mark_order(order_id: str, status: str) -> None:
+    """Record a failed or abandoned payment, without touching credits. Paid orders are never changed."""
+    with _connect() as db:
+        db.execute("UPDATE orders SET status = ? WHERE id = ? AND status = 'pending'", (status, order_id))
