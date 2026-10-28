@@ -1,6 +1,6 @@
-# 003: Floor plan to 3D, after the beta
+# 003: Floor plan to 3D
 
-Status: Accepted
+Status: Accepted (built before the beta, 2026-10-28)
 Date: 2026-10-28
 
 ## Decision
