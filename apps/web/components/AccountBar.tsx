@@ -26,7 +26,7 @@ export function AccountBar({ current }: { current?: "design" | "projects" | "stu
         Studio
       </Link>
       <Link href="/floorplans" className={`account__link${current === "floorplans" ? " is-current" : ""}`}>
-        Floor plans
+        Floor plans (preview)
       </Link>
       {me && (
         <Link href="/credits" className={`account__credits${me.credits < 3 ? " is-low" : ""}`} title="Buy credits">
