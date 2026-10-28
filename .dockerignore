@@ -1,0 +1,16 @@
+# Keep the API image small and free of secrets
+.git
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/.next
+apps/web
+spikes
+apps/api/storage
+apps/api/data
+docs
+scripts

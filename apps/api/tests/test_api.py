@@ -420,3 +420,25 @@ def test_private_files_are_not_served(client):
     assert c.get(design["image_url"]).status_code == 200
     assert c.get(f"/files/{design['id']}/design.json").status_code == 404
     assert c.get("/files/atelier.db").status_code == 404
+
+
+def test_production_refuses_unsafe_settings(monkeypatch):
+    from app.main import _production_checks
+
+    monkeypatch.setenv("ATELIER_ENV", "production")
+    monkeypatch.setenv("ATELIER_AUTH_MODE", "dev")
+    monkeypatch.setenv("ATELIER_WEB_URL", "http://localhost:3000")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    with pytest.raises(RuntimeError) as err:
+        _production_checks()
+    message = str(err.value)
+    assert "ATELIER_AUTH_MODE" in message and "SUPABASE_URL" in message and "ATELIER_WEB_URL" in message
+
+    monkeypatch.setenv("ATELIER_AUTH_MODE", "supabase")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("ATELIER_WEB_URL", "https://atelier.example.com")
+    _production_checks()  # safe settings start fine
+
+
+def test_health_is_public():
+    assert TestClient(app).get("/health").json() == {"status": "ok"}

@@ -106,3 +106,7 @@ Webhooks are a backup for buyers who close the tab before returning. Locally, ru
 `https://<your-api>/billing/webhooks/paystack`.
 
 Packs and prices: `ATELIER_PACKS` in `apps/api/.env`, in pounds and naira.
+
+## Deploying
+
+API on Railway, web app on Vercel: follow `docs/deploy.md` step by step.

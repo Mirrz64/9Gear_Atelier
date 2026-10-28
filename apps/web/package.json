@@ -21,5 +21,8 @@
     "@types/react-dom": "^19",
     "typescript": "^5",
     "@types/three": "^0.169.0"
+  },
+  "overrides": {
+    "postcss": "^8.5.23"
   }
 }

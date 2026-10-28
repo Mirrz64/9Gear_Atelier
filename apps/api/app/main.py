@@ -49,6 +49,28 @@ MAX_UPLOAD_BYTES = int(os.getenv("ATELIER_MAX_UPLOAD_MB", "15")) * 1024 * 1024
 DESIGN_ID = re.compile(r"^[0-9a-f]{32}$")
 # private data (accounts, credits) lives outside the publicly served storage folder
 DATA_DIR = (API_DIR / os.getenv("ATELIER_DATA_DIR", "data")).resolve()
+
+
+def _production_checks() -> None:
+    """Refuse to start a production server with settings that would expose users' data."""
+    if os.getenv("ATELIER_ENV", "").lower() != "production":
+        return
+    from app.auth import auth_mode
+
+    problems = []
+    if auth_mode() != "supabase":
+        problems.append("ATELIER_AUTH_MODE must be 'supabase' in production (dev mode has no sign-in)")
+    if not os.getenv("SUPABASE_URL"):
+        problems.append("SUPABASE_URL is not set, so nobody could sign in")
+    if DATA_DIR == STORAGE_DIR or STORAGE_DIR in DATA_DIR.parents:
+        problems.append("ATELIER_DATA_DIR must not be inside ATELIER_STORAGE_DIR (storage is public)")
+    if "localhost" in os.getenv("ATELIER_WEB_URL", "localhost"):
+        problems.append("ATELIER_WEB_URL must be the live web address, so checkout returns buyers to it")
+    if problems:
+        raise RuntimeError("Not safe to start in production:\n- " + "\n- ".join(problems))
+
+
+_production_checks()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 accounts.init(DATA_DIR / "atelier.db")
 
