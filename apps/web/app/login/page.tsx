@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AUTH_ENABLED, supabase } from "@/lib/supabase";
@@ -10,17 +11,19 @@ export default function LoginPage() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signingUp, setSigningUp] = useState(false);
 
   useEffect(() => {
+    setSigningUp(new URLSearchParams(window.location.search).get("mode") === "signup");
     if (!supabase) {
-      router.replace("/"); // local dev mode has no sign-in
+      router.replace("/design"); // local dev mode has no sign-in
       return;
     }
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) router.replace("/");
+      if (data.session) router.replace("/design");
     });
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) router.replace("/");
+      if (session) router.replace("/design");
     });
     return () => data.subscription.unsubscribe();
   }, [router]);
@@ -31,7 +34,7 @@ export default function LoginPage() {
     setError(null);
     const { error: err } = await supabase.auth.signInWithOtp({
       email: email.trim(),
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: `${window.location.origin}/login` },
     });
     setBusy(false);
     if (err) setError(err.message);
@@ -42,7 +45,7 @@ export default function LoginPage() {
     if (!supabase) return;
     const { error: err } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin },
+      options: { redirectTo: `${window.location.origin}/login` },
     });
     if (err) setError(err.message);
   }
@@ -52,7 +55,9 @@ export default function LoginPage() {
   return (
     <div className="login">
       <div className="login__card">
-        <p className="wordmark">9Gear Atelier</p>
+        <Link href="/" className="wordmark">
+          9Gear Atelier
+        </Link>
         <p className="masthead__line">Design any room or venue from a photo.</p>
 
         {sent ? (
@@ -73,7 +78,7 @@ export default function LoginPage() {
               if (email.includes("@")) sendLink();
             }}
           >
-            <h1 className="group__title">Sign in or create your account</h1>
+            <h1 className="group__title">{signingUp ? "Create your free account" : "Sign in to Atelier"}</h1>
             <button type="button" className="secondary login__google" onClick={google}>
               Continue with Google
             </button>
@@ -93,7 +98,11 @@ export default function LoginPage() {
             <button type="submit" className="primary" disabled={busy || !email.includes("@")}>
               {busy ? "Sending…" : "Email me a sign-in link"}
             </button>
-            <p className="field__help">New here? You start with free credits to try everything.</p>
+            <p className="field__help">
+              {signingUp
+                ? "No password needed. We'll email you a link, and you start with free credits to try everything."
+                : "New here? The same link creates your account, with free credits to try everything."}
+            </p>
           </form>
         )}
         {error && (

@@ -28,7 +28,7 @@ function Projects() {
   return (
     <div className="shell">
       <header className="masthead">
-        <Link href="/" className="wordmark">
+        <Link href="/design" className="wordmark">
           9Gear Atelier
         </Link>
         <AccountBar current="projects" />
@@ -38,14 +38,14 @@ function Projects() {
       {designs === null && !error && <p className="muted">Loading…</p>}
       {designs?.length === 0 && (
         <p className="muted">
-          Nothing here yet. <Link href="/">Design your first room or venue</Link>.
+          Nothing here yet. <Link href="/design">Design your first room or venue</Link>.
         </p>
       )}
       {designs && designs.length > 0 && (
         <ul className="projects">
           {designs.map((d) => (
             <li key={d.id}>
-              <Link href={`/?design=${d.id}`} className="project">
+              <Link href={`/design?design=${d.id}`} className="project">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={fileUrl(d.image_url)} alt="" loading="lazy" />
                 <span className="project__name">{name(d)}</span>

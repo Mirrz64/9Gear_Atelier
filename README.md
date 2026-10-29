@@ -72,7 +72,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000. Studio settings live at /studio and proposals at /proposal/<design id>.
+Open http://localhost:3000 for the public homepage. The designer is at /design, studio settings at /studio and proposals at /proposal/<design id>. Homepage reels live in apps/web/public/showcase (list them in apps/web/lib/showcase.ts).
 
 ## Accounts and credits
 

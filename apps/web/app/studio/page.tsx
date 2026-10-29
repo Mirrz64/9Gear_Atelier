@@ -83,7 +83,7 @@ function StudioSettings() {
   return (
     <div className="shell">
       <header className="masthead">
-        <Link href="/" className="wordmark">
+        <Link href="/design" className="wordmark">
           9Gear Atelier
         </Link>
         <p className="masthead__line">Studio settings</p>
@@ -247,7 +247,7 @@ function StudioSettings() {
             <button type="button" className="primary" disabled={saving} onClick={save}>
               {saving ? "Saving…" : "Save studio settings"}
             </button>
-            <Link href="/" className="text-button">
+            <Link href="/design" className="text-button">
               Back to designing
             </Link>
           </div>

@@ -104,7 +104,7 @@ function Credits() {
   return (
     <div className="shell">
       <header className="masthead">
-        <Link href="/" className="wordmark">
+        <Link href="/design" className="wordmark">
           9Gear Atelier
         </Link>
         <AccountBar />

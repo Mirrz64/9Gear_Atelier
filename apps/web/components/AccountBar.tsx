@@ -16,7 +16,7 @@ export function AccountBar({ current }: { current?: "design" | "projects" | "stu
 
   return (
     <nav className="account" aria-label="Account">
-      <Link href="/" className={`account__link${current === "design" ? " is-current" : ""}`}>
+      <Link href="/design" className={`account__link${current === "design" ? " is-current" : ""}`}>
         Design
       </Link>
       <Link href="/projects" className={`account__link${current === "projects" ? " is-current" : ""}`}>

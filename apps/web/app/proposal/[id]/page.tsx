@@ -47,7 +47,7 @@ export default function ProposalPage() {
   return (
     <div className="proposal-wrap" style={{ "--brand": studio.brand_colour } as React.CSSProperties}>
       <div className="proposal-bar no-print">
-        <Link href="/" className="text-button">
+        <Link href="/design" className="text-button">
           Back to designing
         </Link>
         {!quote && <span className="muted">Build and save a quote to include prices.</span>}
