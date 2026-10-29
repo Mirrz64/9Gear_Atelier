@@ -659,7 +659,10 @@ app.include_router(_billing_router(signed_in=signed_in))
 
 
 # ---------- floor plans to 3D (decision 003) ----------
+# Switched off until the new plan reader meets its accuracy bar (decision 005).
+# Turn on with ATELIER_FEATURE_FLOORPLANS=on.
 
-from app.floorplans import build_router as _floorplans_router  # noqa: E402
+if os.getenv("ATELIER_FEATURE_FLOORPLANS", "off").strip().lower() == "on":
+    from app.floorplans import build_router as _floorplans_router  # noqa: E402
 
-app.include_router(_floorplans_router(signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR))
+    app.include_router(_floorplans_router(signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR))

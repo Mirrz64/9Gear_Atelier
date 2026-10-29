@@ -442,3 +442,9 @@ def test_production_refuses_unsafe_settings(monkeypatch):
 
 def test_health_is_public():
     assert TestClient(app).get("/health").json() == {"status": "ok"}
+
+
+def test_floor_plans_are_off_by_default(client):
+    c, _ = client
+    assert c.get("/floorplans").status_code == 404
+    assert not any(getattr(r, "path", "").startswith("/floorplans") for r in app.routes)

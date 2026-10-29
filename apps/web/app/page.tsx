@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ReelCard } from "@/components/ReelCard";
 import { getPacks, type Pack } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
+import { FLOORPLANS_ENABLED } from "@/lib/features";
 import { SHOWCASE } from "@/lib/showcase";
 import { AUTH_ENABLED, supabase } from "@/lib/supabase";
 
@@ -30,7 +31,7 @@ const AUDIENCES = [
       "Restyle a client's real room in minutes, keeping its walls, windows and doors where they are",
       "Change one thing at a time: a sofa colour, a rug, the paint",
       "An itemised list of every piece, ready to source and price",
-      "Floor plans turned into 3D views (preview)",
+      ...(FLOORPLANS_ENABLED ? ["Floor plans turned into 3D views (preview)"] : ["Before-and-after reels to share with clients and followers"]),
     ],
   },
   {
