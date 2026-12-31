@@ -52,6 +52,10 @@ from .floorplan import (  # noqa: E402
     build_floorplan_prompt, clean_layout, guess_kind, parse_floorplan, read_floorplan,
 )
 
+from .furnishing import Furnishing, Issue, check_layout, check_room, furnish_room  # noqa: E402
+
+__all__ += ["Furnishing", "Issue", "check_layout", "check_room", "furnish_room"]
+
 __all__ += [
     "FURNITURE_TYPES", "ROOM_KINDS", "Door", "FloorplanError", "Furniture", "Layout", "Room", "Window",
     "build_floorplan_prompt", "clean_layout", "guess_kind", "parse_floorplan", "read_floorplan",

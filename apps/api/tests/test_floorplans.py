@@ -165,3 +165,59 @@ def test_delete(make_client):
     assert client.delete(f"/floorplans/{plan['id']}", headers={"x-user": "u2"}).status_code == 404
     assert client.delete(f"/floorplans/{plan['id']}", headers={"x-user": "u1"}).status_code == 204
     assert client.get(f"/floorplans/{plan['id']}", headers={"x-user": "u1"}).status_code == 404
+
+
+# ---------- furnishing one room ----------
+
+FURNITURE = {"furniture": [
+    {"type": "sofa", "x": 0.3, "z": 2.8, "w": 2.1, "d": 0.9, "rotation": 180},
+    {"type": "tv_unit", "x": 1.0, "z": 0.1, "w": 1.6, "d": 0.4, "rotation": 0},
+]}
+
+
+def test_furnishing_a_room_charges_once_saves_a_draft_and_reports_issues(make_client):
+    analyst = FakeAnalyst(json.dumps(PLAN))
+    client = make_client(analyst)
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+
+    analyst.reply = json.dumps(FURNITURE)
+    res = client.post(f"/floorplans/{plan_id}/rooms/lounge/furnish", json={"style": "Scandinavian"},
+                      headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [f["type"] for f in body["layout"]["furniture"]] == ["sofa", "tv_unit"]
+    assert all(f["room"] == "lounge" for f in body["layout"]["furniture"])
+    assert isinstance(body["issues"], list) and body["attempts"] >= 1
+    assert accounts.balance("u1") == before - accounts.COSTS["furnish_room"]
+    saved = client.get(f"/floorplans/{plan_id}", headers={"x-user": "u1"}).json()
+    assert len(saved["layout"]["furniture"]) == 2
+    assert saved["confirmed"] is False
+
+
+def test_furnishing_an_unknown_room_is_a_404_and_costs_nothing(make_client):
+    client = make_client(FakeAnalyst())
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/rooms/ghost/furnish", json={}, headers={"x-user": "u1"})
+    assert res.status_code == 404
+    assert accounts.balance("u1") == before
+
+
+def test_failed_furnishing_is_refunded(make_client):
+    analyst = FakeAnalyst()
+    client = make_client(analyst)
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    analyst.fail = True
+    res = client.post(f"/floorplans/{plan_id}/rooms/lounge/furnish", json={}, headers={"x-user": "u1"})
+    assert res.status_code == 502
+    assert "refunded" in res.json()["detail"]
+    assert accounts.balance("u1") == before
+
+
+def test_other_peoples_plans_cannot_be_furnished(make_client):
+    client = make_client(FakeAnalyst())
+    plan_id = upload(client).json()["id"]
+    res = client.post(f"/floorplans/{plan_id}/rooms/lounge/furnish", json={}, headers={"x-user": "u2"})
+    assert res.status_code == 404

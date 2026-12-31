@@ -20,8 +20,8 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadF
 from fastapi.concurrency import run_in_threadpool
 
 from atelier_engine import (
-    Analyst, FloorplanError, InvalidImage, ProviderError, ProviderNotConfigured, clean_layout,
-    load_image, read_floorplan,
+    Analyst, FloorplanError, InvalidImage, ProviderError, ProviderNotConfigured, check_layout, clean_layout,
+    furnish_room, load_image, read_floorplan,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -29,6 +29,8 @@ from app import accounts
 
 COST_KEY = "floorplan"
 accounts.COSTS.setdefault(COST_KEY, int(os.getenv("ATELIER_CREDITS_FLOORPLAN", "2")))
+FURNISH_KEY = "furnish_room"
+accounts.COSTS.setdefault(FURNISH_KEY, int(os.getenv("ATELIER_CREDITS_FURNISH", "2")))
 
 MAX_UPLOAD = 15 * 1024 * 1024
 _ID = re.compile(r"^[a-f0-9]{32}$")
@@ -159,6 +161,45 @@ def build_router(
         record["updated_at"] = time.time()
         _write(record)
         return _public(record)
+
+    @router.post("/{plan_id}/rooms/{room_id}/furnish")
+    async def furnish(
+        plan_id: str,
+        room_id: str,
+        data: dict = Body(default_factory=dict),
+        analyst: Analyst = Depends(analyst_dependency),
+        user=Depends(signed_in),
+    ):
+        """Suggest furniture for one room of a plan. The suggestion is checked against the layout rules and
+        retried when it fails, so one call can use several model calls but is charged once. The result is
+        saved as a draft the person can edit; whatever problems remain are returned so they can be fixed."""
+        record = _load_owned(plan_id, user)
+        layout = clean_layout(record["layout"])
+        if room_id not in {r.id for r in layout.rooms}:
+            raise HTTPException(404, "Room not found in this plan.")
+        style = re.sub(r"\s+", " ", str(data.get("style") or "")).strip()[:80] or "modern"
+
+        cost = accounts.COSTS[FURNISH_KEY]
+        ref = f"{plan_id}:{room_id}"
+        charge(user, cost, FURNISH_KEY, ref)
+        try:
+            result = await run_in_threadpool(furnish_room, layout, room_id, style, analyst)
+        except Exception as exc:
+            accounts.credit(user.id, cost, "refund", ref)
+            if isinstance(exc, FloorplanError):
+                raise HTTPException(502, f"{exc} Your credits have been refunded.") from exc
+            if isinstance(exc, ProviderError):
+                raise HTTPException(502, "The furniture could not be suggested. Your credits have been refunded.") from exc
+            raise
+
+        record["layout"] = result.layout.to_dict()
+        record["updated_at"] = time.time()
+        _write(record)
+        body = _public(record)
+        body["issues"] = [vars(i) for i in check_layout(result.layout) if i.piece is None
+                          or any(f.id == i.piece and f.room == room_id for f in result.layout.furniture)]
+        body["attempts"] = result.attempts
+        return body
 
     @router.delete("/{plan_id}", status_code=204)
     def delete_floorplan(plan_id: str, user=Depends(signed_in)):

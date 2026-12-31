@@ -67,3 +67,14 @@ Layouts saved before version 2 still load and are upgraded on the next save.
 Rectangular rooms only, ceiling height is one value for the whole property. Windows, door positions
 and furniture are in the format but can't be edited or drawn yet. Reading accuracy depends on the plan's quality, which is why the
 check step is required.
+
+## Furnishing a room
+| Method | Path | What it does | Credits |
+|---|---|---|---|
+| POST | `/floorplans/{id}/rooms/{room_id}/furnish` | Suggest furniture for one room (`{"style": "Scandinavian"}`), check it and save it as a draft | `ATELIER_CREDITS_FURNISH` (default 2), refunded on failure |
+
+Code: `packages/engine/src/atelier_engine/furnishing.py`. The model only suggests positions. Each suggestion is
+cleaned, then checked for pieces outside the room, overlaps, door swings (90 cm), tall pieces over windows,
+50 cm walkways between doors, cut-off floor and bed access. Failed checks go back to the model, up to two
+more tries, and the best attempt is kept. One call is charged once however many tries it takes. Problems that
+remain come back in `issues` so they can be fixed by hand. Rooms in the same plan keep their own furniture.
