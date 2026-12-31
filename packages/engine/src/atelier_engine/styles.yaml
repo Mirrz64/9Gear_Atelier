@@ -206,3 +206,18 @@ refine:
     Keep everything else exactly the same: the architecture, camera angle, lighting,
     colours and every item the change does not mention. Keep light switches, sockets,
     vents, doors and windows where they are. The result must look like a real photograph.
+
+# Used to turn a drawn top-down room plan (see topdown.py) into a styled overhead render.
+topdown:
+  template: |
+    This image is a flat, straight-down plan of a {room_type}. The furniture is drawn as plain coloured
+    shapes and each shape has a label naming the piece. Turn it into a photorealistic overhead "cutaway"
+    render of the same room, seen from directly above, in a {style_name} style. {style_details}
+    {colour_line}
+    Strict rules: keep the room outline, wall positions, doors and windows exactly where they are drawn.
+    Keep every piece of furniture in exactly the position, size and direction drawn: do not move, resize,
+    add or remove any piece. Make each shape a realistic version of the piece its label names. Remove all
+    text labels from the result. You may add soft furnishings, textures, floor finishes, lighting and
+    small decor on and around the pieces, but nothing that blocks a door or changes the layout.
+    The camera must look straight down with no tilt. Walls appear as thin cut sections. Soft warm
+    lighting with gentle shadows.

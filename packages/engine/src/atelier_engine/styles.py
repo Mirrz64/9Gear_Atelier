@@ -124,3 +124,12 @@ def build_refine_prompt(instruction: str, mode: str, room_type: str | None = "ro
     return _library()["refine"]["template"].format(
         space=space, instruction=clean_instruction(instruction)
     ).strip()
+
+
+def build_topdown_prompt(mode: str, style_key: str, room_type: str | None = "room", colour_line: str = "") -> str:
+    style = get_style(mode, style_key)
+    text = _library()["topdown"]["template"].format(
+        room_type=clean_room_type(room_type), style_name=style.name, style_details=style.details,
+        colour_line=colour_line,
+    )
+    return "\n".join(line for line in text.splitlines() if line.strip()).strip()

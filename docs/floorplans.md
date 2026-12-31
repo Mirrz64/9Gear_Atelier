@@ -78,3 +78,13 @@ cleaned, then checked for pieces outside the room, overlaps, door swings (90 cm)
 50 cm walkways between doors, cut-off floor and bed access. Failed checks go back to the model, up to two
 more tries, and the best attempt is kept. One call is charged once however many tries it takes. Problems that
 remain come back in `issues` so they can be fixed by hand. Rooms in the same plan keep their own furniture.
+
+## Top-down pictures
+Code: `packages/engine/src/atelier_engine/topdown.py`.
+- `render_topdown(layout, room_id)` draws the room exactly as the data says: walls, door gaps, windows and every
+  piece of furniture, with a darker band on the back of beds, sofas and chairs. No AI, no cost.
+- `style_room(layout, room_id, mode, style, router)` sends that drawing through the normal image router with the
+  `topdown` template in `styles.yaml`, which tells the model to keep every piece where it is drawn and to
+  remove the labels. It returns the drawing and the styled picture together.
+The model can still drift from the layout, since the instruction is a request and not a guarantee. Always show
+the drawing next to the styled picture, and don't present the styled one as measured.
