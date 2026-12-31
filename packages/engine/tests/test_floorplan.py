@@ -134,3 +134,76 @@ def test_guess_kind():
 
 def test_prompt_lists_kinds():
     assert "circulation" in build_floorplan_prompt()
+
+
+# ---------- layout version 2: windows, door positions, furniture ----------
+
+ROOM = {"id": "bed", "name": "Bedroom", "floor": 0, "x": 0, "z": 0, "w": 4.0, "d": 3.0}
+
+
+def test_version_1_layouts_still_load_and_are_upgraded():
+    layout = clean_layout({"version": 1, "rooms": [ROOM], "doors": []})
+    assert layout.version == 2
+    assert layout.windows == [] and layout.furniture == []
+
+
+def test_door_keeps_a_valid_wall_and_offset_and_drops_a_bad_one():
+    data = {"rooms": [ROOM, dict(ROOM, id="hall", name="Hall", x=4.0)], "doors": [
+        {"a": "bed", "b": "hall", "wall": "e", "offset": 1.0, "width": 0.9},
+    ]}
+    door = clean_layout(data).doors[0]
+    assert (door.wall, door.offset, door.width) == ("e", 1.0, 0.9)
+
+    data["doors"] = [{"a": "bed", "b": "hall", "wall": "e", "offset": 9.0}]  # off the end of a 3 m wall
+    door = clean_layout(data).doors[0]
+    assert (door.wall, door.offset) == (None, None)
+
+
+def test_windows_are_kept_on_their_wall_and_bad_ones_dropped():
+    data = {"rooms": [ROOM], "windows": [
+        {"room": "Bedroom", "wall": "N", "offset": 3.9},          # too near the corner: pulled back onto the wall
+        {"room": "bed", "wall": "x", "offset": 1},                 # no such wall
+        {"room": "ghost", "wall": "n", "offset": 1},               # no such room
+        {"room": "bed", "wall": "s", "offset": 2, "width": 20},    # wider than the wall
+        {"room": "bed", "wall": "n", "offset": 3.9},               # duplicate of the first
+    ]}
+    windows = clean_layout(data).windows
+    assert len(windows) == 1
+    assert (windows[0].room, windows[0].wall, windows[0].offset, windows[0].floor) == ("bed", "n", 3.4, 0)
+
+
+def test_furniture_is_cleaned():
+    data = {"rooms": [ROOM], "furniture": [
+        {"id": "b1", "room": "bed", "type": "Bed", "x": 3.5, "z": 0.2, "w": 1.6, "d": 2.0, "rotation": 270},
+        {"room": "bed", "type": "hovercraft", "x": 0, "z": 0, "w": 1, "d": 1, "rotation": 400},
+        {"room": "bed", "type": "sofa", "x": 0, "z": 0, "w": 9, "d": 1},       # bigger than the room
+        {"room": "ghost", "type": "sofa", "x": 0, "z": 0, "w": 1, "d": 1},     # unknown room
+        {"room": "bed", "type": "sofa", "x": 0, "z": 0, "w": 0.01, "d": 1},    # too small to be real
+    ]}
+    pieces = clean_layout(data).furniture
+    assert len(pieces) == 2
+    bed, other = pieces
+    assert (bed.type, bed.rotation) == ("bed", 270)
+    assert bed.x == 2.4  # slid back inside the room (4.0 - 1.6)
+    assert (other.type, other.rotation) == ("other", 0)
+    assert other.id == "bed-other"
+
+
+def test_furniture_ids_stay_unique():
+    items = [{"room": "bed", "type": "plant", "x": i * 0.5, "z": 0, "w": 0.3, "d": 0.3} for i in range(3)]
+    ids = [f.id for f in clean_layout({"rooms": [ROOM], "furniture": items}).furniture]
+    assert ids == ["bed-plant", "bed-plant-2", "bed-plant-3"]
+
+
+def test_furniture_survives_a_save_round_trip():
+    data = {"rooms": [ROOM], "furniture": [{"room": "bed", "type": "desk", "x": 0.2, "z": 0.2, "w": 1.4, "d": 0.7}],
+            "windows": [{"room": "bed", "wall": "n", "offset": 2}]}
+    first = clean_layout(data).to_dict()
+    assert clean_layout(first).to_dict() == first
+
+
+def test_furniture_stays_with_its_room_when_the_plan_moves_to_the_origin():
+    data = {"rooms": [dict(ROOM, x=5, z=5)], "furniture": [{"room": "bed", "type": "sofa", "x": 1, "z": 1, "w": 2, "d": 1}]}
+    layout = parse_floorplan(data)
+    assert (layout.rooms[0].x, layout.rooms[0].z) == (0, 0)
+    assert (layout.furniture[0].x, layout.furniture[0].z) == (1, 1)  # measured from the room, so it doesn't move

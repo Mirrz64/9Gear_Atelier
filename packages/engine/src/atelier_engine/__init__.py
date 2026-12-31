@@ -48,11 +48,11 @@ __all__ = [
 ]
 
 from .floorplan import (  # noqa: E402
-    KINDS as ROOM_KINDS, Door, FloorplanError, Layout, Room, build_floorplan_prompt, clean_layout,
-    guess_kind, parse_floorplan, read_floorplan,
+    FURNITURE_TYPES, KINDS as ROOM_KINDS, Door, FloorplanError, Furniture, Layout, Room, Window,
+    build_floorplan_prompt, clean_layout, guess_kind, parse_floorplan, read_floorplan,
 )
 
 __all__ += [
-    "ROOM_KINDS", "Door", "FloorplanError", "Layout", "Room", "build_floorplan_prompt", "clean_layout",
-    "guess_kind", "parse_floorplan", "read_floorplan",
+    "FURNITURE_TYPES", "ROOM_KINDS", "Door", "FloorplanError", "Furniture", "Layout", "Room", "Window",
+    "build_floorplan_prompt", "clean_layout", "guess_kind", "parse_floorplan", "read_floorplan",
 ]

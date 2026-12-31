@@ -28,6 +28,19 @@ MAX_DOORS = 200
 MAX_EXTENT = 80.0  # metres; nothing in a home or venue plan is bigger
 MIN_SIDE = 0.3
 DEFAULT_CEILING = 2.4
+LAYOUT_VERSION = 2  # 2 adds windows, door positions and furniture; version 1 layouts still load
+
+WALLS = ("n", "s", "w", "e")  # north is the top of the plan
+DEFAULT_DOOR_WIDTH = 0.85
+DEFAULT_WINDOW_WIDTH = 1.2
+MAX_WINDOWS = 200
+MAX_FURNITURE = 300
+MIN_FURNITURE_SIDE = 0.1
+MAX_FURNITURE_SIDE = 6.0
+FURNITURE_TYPES = (
+    "bed", "bedside_table", "wardrobe", "dresser", "desk", "chair", "armchair", "sofa", "coffee_table",
+    "tv_unit", "dining_table", "dining_chair", "bookshelf", "kitchen_counter", "rug", "plant", "lamp", "other",
+)
 
 # Names that tell us the kind when the model leaves it out or uses its own word.
 _KIND_HINTS = (
@@ -65,6 +78,35 @@ class Door:
     floor: int
     a: str
     b: str  # another room id on the same floor, or "outside"
+    wall: str | None = None      # which wall of room `a` it is in; None = placed by rule
+    offset: float | None = None  # metres from the wall's start (west or north end) to the door's centre
+    width: float = DEFAULT_DOOR_WIDTH
+
+
+@dataclass
+class Window:
+    floor: int
+    room: str
+    wall: str
+    offset: float  # metres from the wall's start (west or north end) to the window's centre
+    width: float = DEFAULT_WINDOW_WIDTH
+
+
+@dataclass
+class Furniture:
+    """A piece of furniture. x and z are the top-left corner of its footprint measured from the top-left
+    corner of its room, and w and d are the footprint's size as seen from above (already turned, so no
+    rotation maths is needed to draw or check it). `rotation` is the way the front faces, in degrees:
+    0 faces the bottom of the plan, 90 faces left, 180 faces the top, 270 faces right."""
+    id: str
+    room: str
+    type: str
+    x: float
+    z: float
+    w: float
+    d: float
+    rotation: int = 0
+    name: str = ""
 
 
 @dataclass
@@ -74,7 +116,9 @@ class Layout:
     doors: list[Door] = field(default_factory=list)
     ceiling_height: float = DEFAULT_CEILING
     notes: str = ""
-    version: int = 1
+    version: int = LAYOUT_VERSION
+    windows: list[Window] = field(default_factory=list)
+    furniture: list[Furniture] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -140,6 +184,94 @@ def guess_kind(name: str) -> str:
         if any(hint in lowered for hint in hints):
             return kind
     return "other"
+
+
+def wall_length(room: Room, wall: str) -> float:
+    return room.w if wall in ("n", "s") else room.d
+
+
+def _opening_width(entry: dict, default: float, lo: float, hi: float) -> float:
+    width = _number(entry.get("width"))
+    return default if width is None else round(min(max(width, lo), hi), 2)
+
+
+def _opening_position(entry: dict, room: Room) -> tuple[str | None, float | None]:
+    """A door or window's wall and offset along it, or (None, None) when either is missing or doesn't
+    sit on that wall, so a bad edit falls back to the rule-based position instead of floating in space."""
+    wall = _text(entry.get("wall"), 2).lower()[:1]
+    offset = _number(entry.get("offset"))
+    if wall not in WALLS or offset is None:
+        return None, None
+    half = _opening_width(entry, DEFAULT_DOOR_WIDTH, 0.5, 3.5) / 2
+    if offset - half < -0.05 or offset + half > wall_length(room, wall) + 0.05:
+        return None, None
+    return wall, round(offset, 2)
+
+
+def _lookup(by_key: dict, value) -> Room | None:
+    key = _text(value, 60).lower()
+    return by_key.get(key) or by_key.get(_slug(key))
+
+
+def _clean_windows(raw, by_key: dict) -> list[Window]:
+    windows: list[Window] = []
+    seen: set[tuple] = set()
+    for entry in raw if isinstance(raw, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        room = _lookup(by_key, entry.get("room"))
+        wall = _text(entry.get("wall"), 2).lower()[:1]
+        offset = _number(entry.get("offset"))
+        if room is None or wall not in WALLS or offset is None:
+            continue
+        width = _opening_width(entry, DEFAULT_WINDOW_WIDTH, 0.3, 6.0)
+        if width > wall_length(room, wall):
+            continue
+        # keep the window on its wall instead of dropping it, so a slightly wrong offset is forgiven
+        offset = min(max(offset, width / 2), wall_length(room, wall) - width / 2)
+        key = (room.id, wall, round(offset, 1))
+        if key in seen:
+            continue
+        seen.add(key)
+        windows.append(Window(floor=room.floor, room=room.id, wall=wall, offset=round(offset, 2), width=width))
+        if len(windows) >= MAX_WINDOWS:
+            break
+    return windows
+
+
+def _clean_furniture(raw, by_key: dict) -> list[Furniture]:
+    pieces: list[Furniture] = []
+    used: set[str] = set()
+    for entry in raw if isinstance(raw, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        room = _lookup(by_key, entry.get("room"))
+        x, z, w, d = (_number(entry.get(key)) for key in ("x", "z", "w", "d"))
+        if room is None or None in (x, z, w, d):
+            continue
+        if not (MIN_FURNITURE_SIDE <= w <= MAX_FURNITURE_SIDE and MIN_FURNITURE_SIDE <= d <= MAX_FURNITURE_SIDE):
+            continue
+        if w > room.w + 0.05 or d > room.d + 0.05:
+            continue  # bigger than the room it claims to be in
+        x, z = min(max(x, 0.0), max(room.w - w, 0.0)), min(max(z, 0.0), max(room.d - d, 0.0))
+
+        kind = _text(entry.get("type"), 30).lower().replace(" ", "_").replace("-", "_")
+        kind = kind if kind in FURNITURE_TYPES else "other"
+        rotation = _number(entry.get("rotation"))
+        rotation = int(round((rotation or 0) / 90.0)) % 4 * 90
+
+        base = _slug(_text(entry.get("id"), 40)) or f"{room.id}-{kind}"
+        piece_id, n = base, 2
+        while piece_id in used:
+            piece_id, n = f"{base}-{n}", n + 1
+        used.add(piece_id)
+        pieces.append(Furniture(
+            id=piece_id, room=room.id, type=kind, x=round(x, 2), z=round(z, 2), w=round(w, 2), d=round(d, 2),
+            rotation=rotation, name=_text(entry.get("name"), 60),
+        ))
+        if len(pieces) >= MAX_FURNITURE:
+            break
+    return pieces
 
 
 def clean_layout(data) -> Layout:
@@ -225,7 +357,9 @@ def clean_layout(data) -> Layout:
         if key in seen:
             continue
         seen.add(key)
-        doors.append(Door(floor=a.floor, a=a.id, b=b_id))
+        wall, offset = _opening_position(entry, a)
+        doors.append(Door(floor=a.floor, a=a.id, b=b_id, wall=wall, offset=offset,
+                          width=_opening_width(entry, DEFAULT_DOOR_WIDTH, 0.5, 3.5)))
         if len(doors) >= MAX_DOORS:
             break
 
@@ -235,6 +369,8 @@ def clean_layout(data) -> Layout:
     return Layout(
         floors=floors, rooms=rooms, doors=doors, ceiling_height=round(ceiling, 2),
         notes=_text(data.get("notes"), 400),
+        windows=_clean_windows(data.get("windows"), by_key),
+        furniture=_clean_furniture(data.get("furniture"), by_key),
     )
 
 

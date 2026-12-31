@@ -51,13 +51,40 @@ export type Room = {
   dims_label: string | null;
 };
 
-export type Door = { floor: number; a: string; b: string };
+export type Wall = "n" | "s" | "w" | "e";
+
+/** `wall` and `offset` are null until someone places the door; the 3D builder then centres it. */
+export type Door = {
+  floor: number;
+  a: string;
+  b: string;
+  wall?: Wall | null;
+  offset?: number | null;
+  width?: number;
+};
+
+export type WindowOpening = { floor: number; room: string; wall: Wall; offset: number; width: number };
+
+/** x and z are from the room's top-left corner; w and d are the footprint seen from above. */
+export type Furniture = {
+  id: string;
+  room: string;
+  type: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  rotation: 0 | 90 | 180 | 270;
+  name: string;
+};
 
 export type Layout = {
   version: number;
   floors: string[];
   rooms: Room[];
   doors: Door[];
+  windows?: WindowOpening[];
+  furniture?: Furniture[];
   ceiling_height: number;
   notes: string;
 };

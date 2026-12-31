@@ -31,6 +31,19 @@ origin at the top-left of the ground floor, so a room drawn above another lines 
 even when the upper floor is smaller (over a garage or single-storey extension, for example). Rooms are rectangles: `x`, `z` are the top-left corner, `w` the width
 and `d` the depth. Doors join two rooms on the same floor, or a room and `"outside"`.
 
+### Version 2 additions
+Layouts saved before version 2 still load and are upgraded on the next save.
+- `windows`: `{floor, room, wall, offset, width}`. `wall` is `n`, `s`, `w` or `e` (north is the top of the
+  plan). `offset` is metres from the wall's west or north end to the window's centre.
+- Doors take optional `wall`, `offset` and `width` too. Without them the 3D view centres the door on the wall
+  the two rooms share, as before.
+- `furniture`: `{id, room, type, x, z, w, d, rotation, name}`. `x` and `z` are measured from the room's
+  top-left corner, so furniture stays put when the whole plan is moved to the origin. `w` and `d` are the
+  footprint seen from above, already turned. `rotation` is the way the front faces (0 bottom of plan,
+  90 left, 180 top, 270 right). `type` is one of `FURNITURE_TYPES` in `floorplan.py`; unknown types become `other`.
+- Cleaning pulls windows and furniture back inside their room and drops anything unusable, so edits can't
+  put things outside the walls. The 3D builder and editor don't draw windows or furniture yet.
+
 ## Settings (`apps/api/.env`)
 - `ATELIER_CREDITS_FLOORPLAN`: credits to read a plan. Default 2.
 - `OPENAI_FLOORPLAN_MODEL`: optional stronger vision model for plans. Empty means
@@ -51,6 +64,6 @@ and `d` the depth. Doors join two rooms on the same floor, or a room and `"outsi
   plans have small printed measurements.
 
 ## Known limits (first version)
-Rectangular rooms only, doors placed by rule and not editable, no windows, ceiling height is one
-value for the whole property. Reading accuracy depends on the plan's quality, which is why the
+Rectangular rooms only, ceiling height is one value for the whole property. Windows, door positions
+and furniture are in the format but can't be edited or drawn yet. Reading accuracy depends on the plan's quality, which is why the
 check step is required.
