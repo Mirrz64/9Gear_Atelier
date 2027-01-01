@@ -432,7 +432,7 @@ async def design_items(
     cost = accounts.COSTS["items"]
     _charge(user, cost, "items", design_id)
     try:
-        inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst)
+        inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst, [p.name for p in _studio(user.id).price_list])
     except Exception as exc:
         accounts.credit(user.id, cost, "refund", design_id)
         if isinstance(exc, (ProviderError, InventoryError)):

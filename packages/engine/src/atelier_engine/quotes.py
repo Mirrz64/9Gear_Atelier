@@ -39,6 +39,7 @@ class PriceItem:
     name: str
     price: float
     unit: str = "each"
+    supplier: str = ""
 
 
 @dataclass
@@ -81,7 +82,7 @@ def clean_studio(data: dict, has_logo: bool = False) -> Studio:
             continue
         unit = _text(entry.get("unit", "each"), 20) or "each"
         items.append(PriceItem(name=name, price=_number(entry.get("price", 0), f"Price for {name}", InvalidStudio),
-                               unit=unit if unit in UNITS else "each"))
+                               unit=unit if unit in UNITS else "each", supplier=_text(entry.get("supplier"), 60)))
     return Studio(
         business_name=_text(data.get("business_name"), 80) or "Your studio",
         tagline=_text(data.get("tagline"), 120),
@@ -150,6 +151,7 @@ def draft_quote(items: list[dict], studio: Studio) -> dict:
             "unit": match.unit if match else "each",
             "unit_price": match.price if match else 0.0,
             "priced_from": match.name if match else None,
+            "supplier": match.supplier if match else "",
         })
     return finalise_quote({
         "client_name": "", "event_date": "", "notes": "",
@@ -179,6 +181,7 @@ def finalise_quote(data: dict, currency: str) -> dict:
             "unit": unit if unit in UNITS else "each",
             "unit_price": _number(entry.get("unit_price", 0), f"Price for {name}", InvalidQuote),
             "priced_from": _text(entry.get("priced_from"), 80) or None,
+            "supplier": _text(entry.get("supplier"), 60),
         }
         line["line_total"] = round(line["quantity"] * line["unit_price"], 2)
         lines.append(line)

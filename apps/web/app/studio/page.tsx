@@ -189,7 +189,7 @@ function StudioSettings() {
             <h2 className="group__title">Price list</h2>
             <p className="field__help">
               Your hire or supply prices. Quotes match decor items to these automatically, so &quot;Gold chiavari chair&quot;
-              picks up your &quot;Chiavari chair&quot; price.
+              picks up your &quot;Chiavari chair&quot; price. Add a supplier to build a shopping list, and the decor list will use your item names.
             </p>
             <div className="price-table" role="table" aria-label="Price list">
               {studio.price_list.map((item, i) => (
@@ -200,6 +200,13 @@ function StudioSettings() {
                     value={item.name}
                     placeholder="Chiavari chair"
                     onChange={(e) => setItem(i, { name: e.target.value })}
+                  />
+                  <input
+                    className="field__input"
+                    aria-label="Supplier"
+                    value={item.supplier ?? ""}
+                    placeholder="Supplier (optional)"
+                    onChange={(e) => setItem(i, { supplier: e.target.value })}
                   />
                   <select
                     className="field__input"
@@ -233,7 +240,7 @@ function StudioSettings() {
             <button
               type="button"
               className="custom__add"
-              onClick={() => set("price_list", [...studio.price_list, { name: "", unit: "each", price: 0 }])}
+              onClick={() => set("price_list", [...studio.price_list, { name: "", unit: "each", price: 0, supplier: "" }])}
             >
               Add item
             </button>

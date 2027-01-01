@@ -102,6 +102,25 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
       setNote(`${additions.length} price${additions.length === 1 ? "" : "s"} added to your price list.`);
     });
 
+  /** A CSV grouped by supplier, for buying or hiring. It has unit prices but not your markup, so it is for you, not the client. */
+  function shoppingList() {
+    if (!quote) return;
+    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [...quote.lines].sort((a, b) => (a.supplier || "zzz").localeCompare(b.supplier || "zzz") || a.name.localeCompare(b.name));
+    const rows = [["Supplier", "Item", "Quantity", "Unit", "Unit price", "Line total"], ...lines.map((l) => [
+      l.supplier || "(no supplier)", l.name, l.quantity, l.unit, l.unit_price.toFixed(2), (l.quantity * l.unit_price).toFixed(2),
+    ])];
+    const blob = new Blob([rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "shopping-list.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section className="walk" aria-labelledby="quote-title" aria-busy={busy}>
       <h2 id="quote-title" className="decor__title">
@@ -273,6 +292,9 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
                 Add {newPrices.length} new price{newPrices.length === 1 ? "" : "s"} to my price list
               </button>
             )}
+            <button type="button" className="chip" disabled={busy || !quote || quote.lines.length === 0} onClick={shoppingList}>
+              Download shopping list (CSV)
+            </button>
             <button type="button" className="chip" disabled={busy} onClick={() => build(true)}>
               Rebuild from decor list
             </button>

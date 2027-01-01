@@ -374,7 +374,7 @@ export async function makeReel(designId: string, refresh = false): Promise<{ vid
 export const CURRENCIES = ["GBP", "NGN", "USD", "EUR"] as const;
 export const UNITS = ["each", "per metre", "per set", "per table", "per hour", "flat fee"] as const;
 
-export type PriceItem = { name: string; price: number; unit: string };
+export type PriceItem = { name: string; price: number; unit: string; supplier?: string };
 
 export type Studio = {
   business_name: string;
@@ -401,6 +401,7 @@ export type QuoteLine = {
   unit: string;
   unit_price: number;
   priced_from: string | null;
+  supplier?: string;
   line_total?: number;
 };
 

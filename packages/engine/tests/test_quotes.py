@@ -81,3 +81,20 @@ def test_studio_is_cleaned():
 def test_bad_studio_rejected(bad):
     with pytest.raises(InvalidStudio):
         clean_studio(bad)
+
+
+def test_suppliers_flow_from_the_price_list_into_quote_lines():
+    from atelier_engine import clean_studio, draft_quote, finalise_quote
+
+    studio = clean_studio({"price_list": [{"name": "Chiavari chair", "price": 2.5, "unit": "each", "supplier": "  Lagos Hire Co  "}]})
+    assert studio.price_list[0].supplier == "Lagos Hire Co"
+    quote = draft_quote([{"name": "Gold chiavari chair", "category": "Seating", "quantity": 100}], studio)
+    assert quote["lines"][0]["supplier"] == "Lagos Hire Co"
+    assert finalise_quote({"lines": [{"name": "Vase", "quantity": 2, "unit_price": 5, "supplier": "Florist"}]}, "GBP")["lines"][0]["supplier"] == "Florist"
+
+
+def test_the_decor_list_prompt_offers_the_catalogue_names_only_when_there_are_some():
+    from atelier_engine.inventory import build_inventory_prompt
+
+    assert "Chiavari chair" in build_inventory_prompt("event", "hall", ["Chiavari chair", "  Chiavari   chair ", ""])
+    assert "catalogue" not in build_inventory_prompt("event", "hall")

@@ -51,9 +51,12 @@ class Analyst(Protocol):
         ...
 
 
-def build_inventory_prompt(mode: str, room_type: str) -> str:
+def build_inventory_prompt(mode: str, room_type: str, catalogue: list[str] | None = None) -> str:
     categories = CATEGORIES.get(mode, CATEGORIES["interior"]) + [OTHER]
     space = "event venue" if mode == "event" else room_type
+    names = [n for n in dict.fromkeys(" ".join(str(c).split())[:60] for c in (catalogue or [])) if n][:80]
+    known = ("\nThe designer keeps a catalogue with these items: " + "; ".join(names) + ".\n"
+             "When something you see matches a catalogue item, use that item's exact name. Otherwise name it plainly.\n") if names else ""
     return f"""This image shows a designed {space}. List every decor and furnishing item a
 professional {"event decorator" if mode == "event" else "interior designer"} would need to buy,
 hire or make to recreate it, so they can prepare a quote.
@@ -67,7 +70,7 @@ Rules:
   when they are part of the design.
 - Use UK English and metric sizes. Give a size only when you can estimate it sensibly.
 - Category must be one of: {", ".join(categories)}.
-
+{known}
 Reply with JSON only, in exactly this shape:
 {{"summary": "one sentence describing the overall look",
   "items": [{{"category": "...", "name": "short item name", "quantity": 1,
@@ -125,7 +128,7 @@ def parse_inventory(raw: str | dict, mode: str) -> Inventory:
     return Inventory(summary=_text(data.get("summary"), 240), items=items)
 
 
-def list_items(image: Image.Image, mode: str, room_type: str, analyst: Analyst) -> Inventory:
+def list_items(image: Image.Image, mode: str, room_type: str, analyst: Analyst, catalogue: list[str] | None = None) -> Inventory:
     small = image.copy()
     small.thumbnail((1024, 1024))  # plenty for recognising items, and cheaper
-    return parse_inventory(analyst.describe(small, build_inventory_prompt(mode, room_type)), mode)
+    return parse_inventory(analyst.describe(small, build_inventory_prompt(mode, room_type, catalogue)), mode)
