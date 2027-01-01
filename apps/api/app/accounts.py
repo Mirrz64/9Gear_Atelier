@@ -160,6 +160,18 @@ def record_design(record: dict, owner_id: str) -> None:
         )
 
 
+def batch_all(batch_id: str, owner_id: str, limit: int = 60) -> list[dict]:
+    """Everything made from one photo in one go: the options and every change made to them."""
+    if not batch_id:
+        return []
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT id, created_at FROM designs WHERE batch_id = ? AND owner_id = ? ORDER BY created_at, id LIMIT ?",
+            (batch_id, owner_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
 def batch_designs(batch_id: str, owner_id: str) -> list[dict]:
     """The options made together in one go (same batch), in the order they were made."""
     if not batch_id:

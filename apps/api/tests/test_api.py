@@ -634,3 +634,19 @@ def test_leaving_and_removing_restore_separate_workspaces(client):
     assert owner.delete("/team/members/member-2").status_code == 200
     assert member.get(f"/designs/{design['id']}").status_code == 404
     assert member.post("/team/join", json={"code": "wrong"}).status_code == 404
+
+
+def test_versions_lists_the_options_and_changes_made_from_one_photo(client):
+    c, _ = client
+    batch = c.post("/designs", data={"mode": "interior", "style": "modern", "room": "bedroom", "variations": "2"},
+                   files={"image": ("room.jpg", jpeg(), "image/jpeg")}).json()
+    one = batch["designs"][0]
+    child = c.post(f"/designs/{one['id']}/refine", data={"instruction": "make the curtains blue"})
+    assert child.status_code == 201, child.text
+    versions = c.get(f"/designs/{child.json()['id']}/versions").json()["versions"]
+    ids = [v["id"] for v in versions]
+    assert set(ids) >= {d["id"] for d in batch["designs"]} | {child.json()["id"]}
+    assert all("owner_id" not in v and "prompt" not in v for v in versions)
+    assert ids == [v["id"] for v in sorted(versions, key=lambda v: v["created_at"])]
+    other = TestClient(app, headers=auth("someone-else", "else@example.com"))
+    assert other.get(f"/designs/{one['id']}/versions").status_code == 404

@@ -478,6 +478,8 @@ export const getFeedback = (designId: string) => call<Feedback>(`/designs/${desi
 export const replyToClient = (designId: string, text: string) => call<Feedback>(`/designs/${designId}/feedback/reply`, json("POST", { text }));
 export const reopenApproval = (designId: string) => call<Feedback>(`/designs/${designId}/feedback/reopen`, { method: "POST" });
 export const getDesign = (designId: string) => call<Design>(`/designs/${designId}`);
+/** Every version made from the same photo, oldest first. */
+export const getVersions = (designId: string) => call<{ versions: Design[] }>(`/designs/${designId}/versions`);
 
 export type Pack = { key: string; name: string; credits: number; prices: Record<string, number> };
 export type PayProvider = { key: "stripe" | "paystack"; currency: string };

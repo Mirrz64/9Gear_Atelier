@@ -24,6 +24,7 @@ import {
   getDesign,
   getExtras,
   getPalettes,
+  getVersions,
   getStyles,
   MAX_VARIATIONS,
   refineDesign,
@@ -59,6 +60,7 @@ function Designer() {
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<Design | null>(null);
   const [history, setHistory] = useState<Design[]>([]);
+  const [compareId, setCompareId] = useState<string>("");
   const [palettes, setPalettes] = useState<Palette[]>([]);
   const [palette, setPalette] = useState("auto");
   const [extraOptions, setExtraOptions] = useState<Record<string, ExtraOption[]>>({});
@@ -90,6 +92,10 @@ function Designer() {
           setMode(d.mode);
           setDesign(d);
           setHistory([d]);
+          // earlier versions made from the same photo, so the history survives leaving and coming back
+          getVersions(d.id)
+            .then((r) => r.versions.length > 0 && setHistory(r.versions))
+            .catch(() => undefined);
         })
         .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "That design could not be opened."));
     }
@@ -437,6 +443,30 @@ function Designer() {
                   </li>
                 ))}
               </ul>
+              {design && (
+                <div className="history__compare">
+                  <label className="field">
+                    <span className="field__label">Compare this version with</span>
+                    <select value={compareId} onChange={(e) => setCompareId(e.target.value)}>
+                      <option value="">Choose a version…</option>
+                      {history
+                        .filter((h) => h.id !== design.id)
+                        .map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {itemLabel(h)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {compareId && history.some((h) => h.id === compareId) && (
+                    <CompareSlider
+                      before={fileUrl(history.find((h) => h.id === compareId)!.image_url)}
+                      after={fileUrl(design.image_url)}
+                      afterAlt="The version you are viewing"
+                    />
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>

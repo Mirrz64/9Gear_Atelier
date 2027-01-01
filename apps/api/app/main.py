@@ -674,6 +674,33 @@ def reopen_approval(design_id: str, user: User = Depends(signed_in)):
     return feedback.load(STORAGE_DIR / design_id)
 
 
+@app.get("/designs/{design_id}/versions")
+def design_versions(design_id: str, user: User = Depends(signed_in)):
+    """Every version made from the same photo (the options and each change to them), oldest first, so the
+    designer can compare them or go back to an earlier one. Going back just means opening it and carrying on."""
+    record = _load_owned(design_id, user)
+    ids = [row["id"] for row in accounts.batch_all(record.get("batch_id") or "", user.id)]
+    cursor, steps = record, 0
+    while cursor.get("parent_id") and steps < 50:  # designs made before batches were recorded: follow the chain up
+        steps += 1
+        ids.append(cursor["parent_id"])
+        try:
+            cursor = _load_owned(cursor["parent_id"], user)
+        except HTTPException:
+            break
+    versions = []
+    for version_id in dict.fromkeys([*ids, design_id]):
+        try:
+            item = _load_owned(version_id, user)
+        except HTTPException:
+            continue
+        item.pop("prompt", None)
+        item.pop("owner_id", None)
+        versions.append(item)
+    versions.sort(key=lambda v: v.get("created_at", 0))
+    return {"versions": versions}
+
+
 @app.get("/designs/{design_id}/moodboard")
 async def moodboard(design_id: str, user: User = Depends(signed_in)):
     """A one-page PDF mood board: the design, its colours and its key pieces. Made locally, so it's free."""
