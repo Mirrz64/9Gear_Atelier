@@ -592,3 +592,45 @@ def test_add_ons_are_listed_validated_and_reach_the_prompt(client):
                 files={"image": ("room.jpg", jpeg(), "image/jpeg")})
     assert ok.status_code == 201, ok.text
     assert any("fairy lights" in p.lower() for p in provider.prompts)
+
+
+# ---------- teams ----------
+
+def test_a_team_member_works_on_the_owners_designs_but_keeps_their_own_account(client):
+    owner, _ = client
+    design = first(post(owner))
+    member = TestClient(app, headers=auth("member-1", "member@example.com"))
+    assert member.get("/designs").json()["designs"] == []        # not in the team yet
+
+    code = owner.post("/team/invites").json()["code"]
+    joined = member.post("/team/join", json={"code": code})
+    assert joined.status_code == 200 and joined.json()["role"] == "member"
+
+    assert [d["id"] for d in member.get("/designs").json()["designs"]] == [design["id"]]
+    assert member.get(f"/designs/{design['id']}").status_code == 200
+    me = member.get("/me").json()
+    assert me["id"] == "member-1" and me["team_role"] == "member"
+    assert me["credits"] == owner.get("/me").json()["credits"]   # one shared balance
+    assert owner.get("/me").json()["team_role"] == "owner"
+
+    # a member can't manage the team
+    assert member.post("/team/invites").status_code == 403
+
+    # deleting or exporting as the member touches only the member's own account
+    assert member.get("/me/export").json()["design_records"] == []
+    assert member.request("DELETE", "/me", json={"confirm": "DELETE"}).status_code == 200
+    assert [d["id"] for d in owner.get("/designs").json()["designs"]] == [design["id"]]
+
+
+def test_leaving_and_removing_restore_separate_workspaces(client):
+    owner, _ = client
+    design = first(post(owner))
+    member = TestClient(app, headers=auth("member-2", "m2@example.com"))
+    member.post("/team/join", json={"code": owner.post("/team/invites").json()["code"]})
+    assert member.post("/team/leave").json()["role"] == "none"
+    assert member.get("/designs").json()["designs"] == []
+
+    member.post("/team/join", json={"code": owner.post("/team/invites").json()["code"]})
+    assert owner.delete("/team/members/member-2").status_code == 200
+    assert member.get(f"/designs/{design['id']}").status_code == 404
+    assert member.post("/team/join", json={"code": "wrong"}).status_code == 404

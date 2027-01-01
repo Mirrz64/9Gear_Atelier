@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
+import { TeamSection } from "@/components/TeamSection";
 import { useAccount } from "@/lib/account";
 import { ApiError, deleteMyAccount, downloadMyData, type DeletedAccount } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
@@ -94,6 +95,8 @@ function Account() {
 
       <h1 className="page-title">Your account</h1>
       {me && <p className="muted">Signed in as {me.email}</p>}
+
+      <TeamSection />
 
       <section aria-labelledby="download-h">
         <h2 id="download-h">Download your data</h2>

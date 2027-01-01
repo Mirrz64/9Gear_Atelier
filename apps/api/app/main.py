@@ -88,8 +88,8 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def signed_in(request: Request, user: User = Depends(current_user)) -> User:
-    """Every signed-in request: make sure the user exists (new users get starter credits).
+def own_signed_in(request: Request, user: User = Depends(current_user)) -> User:
+    """The person themselves, even if they belong to a team: make sure they exist (new users get starter credits).
 
     Free starter credits are an easy thing to farm with throwaway accounts, so when many new accounts
     appear from one address in a day, the extras get only a few credits (ATELIER_STARTER_CREDITS_FLAGGED).
@@ -102,6 +102,13 @@ def signed_in(request: Request, user: User = Depends(current_user)) -> User:
             log.warning("Many new accounts from %s today: giving %s starter credits", _client_ip(request), starter)
     accounts.ensure_user(user.id, user.email, starter=starter)
     return user
+
+
+def signed_in(user: User = Depends(own_signed_in)) -> User:
+    """Every signed-in request that works on studio data. A team member works on their studio owner's designs,
+    plans, credits and settings, so from here on `user.id` is the owner's id and `user.own_id` is their own."""
+    owner = accounts.workspace_of(user.id)
+    return user if owner == user.id else User(id=owner, email=user.email, member_id=user.id)
 
 
 def _charge(user: User, amount: int, reason: str, ref: str | None = None) -> None:
@@ -261,7 +268,8 @@ def health():
 
 @app.get("/me")
 def me(user: User = Depends(signed_in)):
-    return {"id": user.id, "email": user.email, "credits": accounts.balance(user.id), "costs": accounts.COSTS}
+    return {"id": user.own_id, "email": user.email, "credits": accounts.balance(user.id), "costs": accounts.COSTS,
+            "team_role": "member" if user.member_id else ("owner" if accounts.team_of(user.id)["members"] else "none")}
 
 
 @app.get("/designs")
@@ -880,7 +888,7 @@ def _studio_folder(owner_id: str) -> Path:
 
 
 @app.get("/me/export")
-def export_my_data(user: User = Depends(signed_in)):
+def export_my_data(user: User = Depends(own_signed_in)):
     """Everything we hold about you, as one JSON file: account, credit history, orders, designs with their
     quotes, floor plans and studio settings. Images are listed by link and stay available while the account exists."""
     designs, plans = _my_folders(user.id)
@@ -919,7 +927,7 @@ def _remove_sign_in(user_id: str) -> bool:
 
 
 @app.delete("/me")
-def delete_my_account(data: dict = Body(default_factory=dict), user: User = Depends(signed_in)):
+def delete_my_account(data: dict = Body(default_factory=dict), user: User = Depends(own_signed_in)):
     """Delete this account's designs, floor plans, photos, studio settings and email. Payment records are kept
     (without the email) because they have to be. Send {"confirm": "DELETE"}."""
     if str(data.get("confirm") or "").strip().upper() != "DELETE":
@@ -937,3 +945,69 @@ def delete_my_account(data: dict = Body(default_factory=dict), user: User = Depe
         "sign_in_removed": _remove_sign_in(user.id),
         "note": "Payment records are kept for accounting, without your email address.",
     }
+
+
+# ---------- teams ----------
+
+
+def _team_body(person: User) -> dict:
+    """What the Team section on the Account page shows, from the point of view of this person."""
+    if person.member_id:
+        owner = accounts.find_user(person.id)
+        return {"role": "member", "owner_email": (owner or {}).get("email", ""), "members": [], "invites": [], "max": accounts.TEAM_MAX}
+    team = accounts.team_of(person.id)
+    return {"role": "owner" if team["members"] else "none", "owner_email": "", **team}
+
+
+@app.get("/team")
+def my_team(user: User = Depends(signed_in)):
+    return _team_body(user)
+
+
+@app.post("/team/invites", status_code=201)
+def invite_to_team(user: User = Depends(signed_in)):
+    """A code to give a colleague. They enter it on their Account page to join this studio. Valid for 7 days."""
+    if user.member_id:
+        raise HTTPException(403, "Only the studio owner can invite people.")
+    try:
+        code = accounts.create_invite(user.id)
+    except accounts.TeamError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"code": code, **_team_body(user)}
+
+
+@app.delete("/team/invites/{code}")
+def cancel_invite(code: str, user: User = Depends(signed_in)):
+    if user.member_id:
+        raise HTTPException(403, "Only the studio owner can cancel invites.")
+    accounts.revoke_invite(user.id, code)
+    return _team_body(user)
+
+
+@app.post("/team/join")
+def join_team(data: dict = Body(...), person: User = Depends(own_signed_in)):
+    """Join a studio with an invite code. You then work on that studio's designs, plans and credits."""
+    try:
+        accounts.redeem_invite(str(data.get("code") or ""), person.id)
+    except accounts.TeamError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return _team_body(signed_in(person))
+
+
+@app.delete("/team/members/{member_id}")
+def remove_team_member(member_id: str, user: User = Depends(signed_in)):
+    if user.member_id:
+        raise HTTPException(403, "Only the studio owner can remove people.")
+    if not accounts.remove_member(user.id, member_id):
+        raise HTTPException(404, "That person isn't on your team.")
+    return _team_body(user)
+
+
+@app.post("/team/leave")
+def leave_team(person: User = Depends(own_signed_in)):
+    """Leave the studio you joined. You go back to your own designs and credits."""
+    owner = accounts.workspace_of(person.id)
+    if owner == person.id:
+        raise HTTPException(409, "You're not a member of another studio's team.")
+    accounts.remove_member(owner, person.id)
+    return _team_body(person)

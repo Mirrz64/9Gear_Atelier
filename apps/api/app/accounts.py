@@ -6,6 +6,7 @@ Postgres (Supabase) when the app is deployed.
 """
 
 import os
+import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -58,6 +59,17 @@ def init(path: Path) -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
         if "deleted_at" not in columns:
             db.execute("ALTER TABLE users ADD COLUMN deleted_at REAL")
+        db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS team_members (
+                member_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, joined_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS team_owner ON team_members(owner_id);
+            CREATE TABLE IF NOT EXISTS team_invites (
+                code TEXT PRIMARY KEY, owner_id TEXT NOT NULL, created_at REAL NOT NULL, used_by TEXT
+            );
+            """
+        )
         design_columns = {row["name"] for row in db.execute("PRAGMA table_info(designs)")}
         if "batch_id" not in design_columns:
             db.execute("ALTER TABLE designs ADD COLUMN batch_id TEXT")
@@ -287,5 +299,102 @@ def erase_user(user_id: str) -> None:
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM designs WHERE owner_id = ?", (user_id,))
+        db.execute("DELETE FROM team_members WHERE member_id = ? OR owner_id = ?", (user_id, user_id))
+        db.execute("DELETE FROM team_invites WHERE owner_id = ?", (user_id,))
         db.execute("UPDATE users SET email = '', deleted_at = ? WHERE id = ?", (time.time(), user_id))
         db.execute("COMMIT")
+
+
+# ---------- teams: staff who share one studio's designs, plans, credits and settings ----------
+
+TEAM_MAX = int(os.getenv("ATELIER_TEAM_MAX", "5"))        # people besides the owner
+INVITE_DAYS = 7
+
+
+class TeamError(Exception):
+    """A team request that can't be done; the message is safe to show."""
+
+    def __init__(self, message: str, status: int = 409):
+        super().__init__(message)
+        self.status = status
+
+
+def workspace_of(user_id: str) -> str:
+    """Whose data this person works on: their studio owner's id if they joined a team, otherwise their own."""
+    with _connect() as db:
+        row = db.execute("SELECT owner_id FROM team_members WHERE member_id = ?", (user_id,)).fetchone()
+        return row["owner_id"] if row else user_id
+
+
+def team_of(owner_id: str) -> dict:
+    with _connect() as db:
+        members = db.execute(
+            "SELECT t.member_id AS id, COALESCE(u.email, '') AS email, t.joined_at FROM team_members t"
+            " LEFT JOIN users u ON u.id = t.member_id WHERE t.owner_id = ? ORDER BY t.joined_at",
+            (owner_id,),
+        ).fetchall()
+        invites = db.execute(
+            "SELECT code, created_at FROM team_invites WHERE owner_id = ? AND used_by IS NULL AND created_at > ?"
+            " ORDER BY created_at",
+            (owner_id, time.time() - INVITE_DAYS * 86400),
+        ).fetchall()
+        return {"members": [dict(m) for m in members], "invites": [dict(i) for i in invites], "max": TEAM_MAX}
+
+
+def create_invite(owner_id: str) -> str:
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM team_members WHERE member_id = ?", (owner_id,)).fetchone():
+            db.execute("ROLLBACK")
+            raise TeamError("You're a member of another studio's team. Leave it before inviting people to your own.")
+        count = db.execute("SELECT COUNT(*) FROM team_members WHERE owner_id = ?", (owner_id,)).fetchone()[0]
+        open_invites = db.execute(
+            "SELECT COUNT(*) FROM team_invites WHERE owner_id = ? AND used_by IS NULL AND created_at > ?",
+            (owner_id, time.time() - INVITE_DAYS * 86400),
+        ).fetchone()[0]
+        if count + open_invites >= TEAM_MAX:
+            db.execute("ROLLBACK")
+            raise TeamError(f"A team can have up to {TEAM_MAX} other people, counting open invites.")
+        code = secrets.token_urlsafe(8)
+        db.execute("INSERT INTO team_invites (code, owner_id, created_at) VALUES (?, ?, ?)", (code, owner_id, time.time()))
+        db.execute("COMMIT")
+        return code
+
+
+def revoke_invite(owner_id: str, code: str) -> None:
+    with _connect() as db:
+        db.execute("DELETE FROM team_invites WHERE code = ? AND owner_id = ? AND used_by IS NULL", (code, owner_id))
+
+
+def redeem_invite(code: str, member_id: str) -> str:
+    """Join the team the code belongs to. Returns the owner's id."""
+    code = (code or "").strip()
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM team_invites WHERE code = ?", (code,)).fetchone()
+        if row is None or row["used_by"] is not None or row["created_at"] < time.time() - INVITE_DAYS * 86400:
+            db.execute("ROLLBACK")
+            raise TeamError("That invite isn't valid any more. Ask for a new one.", 404)
+        owner_id = row["owner_id"]
+        problem = None
+        if owner_id == member_id:
+            problem = "That's your own invite."
+        elif db.execute("SELECT 1 FROM team_members WHERE member_id = ?", (member_id,)).fetchone():
+            problem = "You're already in a team. Leave it first."
+        elif db.execute("SELECT 1 FROM team_members WHERE owner_id = ?", (member_id,)).fetchone():
+            problem = "You have people on your own team. Remove them before joining another studio."
+        elif db.execute("SELECT 1 FROM team_members WHERE member_id = ?", (owner_id,)).fetchone():
+            problem = "That invite is from someone who is no longer a studio owner."
+        if problem:
+            db.execute("ROLLBACK")
+            raise TeamError(problem)
+        db.execute("INSERT INTO team_members (member_id, owner_id, joined_at) VALUES (?, ?, ?)", (member_id, owner_id, time.time()))
+        db.execute("UPDATE team_invites SET used_by = ? WHERE code = ?", (member_id, code))
+        db.execute("COMMIT")
+        return owner_id
+
+
+def remove_member(owner_id: str, member_id: str) -> bool:
+    with _connect() as db:
+        cur = db.execute("DELETE FROM team_members WHERE member_id = ? AND owner_id = ?", (member_id, owner_id))
+        return cur.rowcount > 0

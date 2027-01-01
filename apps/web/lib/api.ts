@@ -72,6 +72,7 @@ export type Me = {
   id: string;
   email: string;
   credits: number;
+  team_role?: "none" | "owner" | "member";
   costs: { design_option: number; refine: number; items: number; walkthrough: number };
 };
 
@@ -151,6 +152,20 @@ export async function downloadMoodboard(designId: string): Promise<void> {
   link.remove();
   URL.revokeObjectURL(url);
 }
+
+export type Team = {
+  role: "none" | "owner" | "member";
+  owner_email: string;
+  members: { id: string; email: string; joined_at: number }[];
+  invites: { code: string; created_at: number }[];
+  max: number;
+};
+export const getTeam = () => call<Team>("/team");
+export const createInvite = () => call<Team & { code: string }>("/team/invites", { method: "POST" });
+export const cancelInvite = (code: string) => call<Team>(`/team/invites/${encodeURIComponent(code)}`, { method: "DELETE" });
+export const joinTeam = (code: string) => call<Team>("/team/join", json("POST", { code }));
+export const removeTeamMember = (id: string) => call<Team>(`/team/members/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const leaveTeam = () => call<Team>("/team/leave", { method: "POST" });
 
 export type DeletedAccount = {
   deleted: boolean;
