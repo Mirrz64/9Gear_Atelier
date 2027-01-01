@@ -391,6 +391,8 @@ function Designer() {
               <WalkthroughPanel
                 key={`walk-${design.id}`}
                 cost={me?.costs.walkthrough}
+                lengths={me?.walkthrough?.options}
+                defaultSeconds={me?.walkthrough?.default}
                 designId={design.id}
                 fileStem={`9gear-atelier-${design.style}`}
                 disabled={generating}

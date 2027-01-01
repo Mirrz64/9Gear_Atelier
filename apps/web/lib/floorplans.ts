@@ -317,3 +317,21 @@ export function newRoom(layout: Layout, floor: number): Room {
   while (layout.rooms.some((r) => r.id === `room-${n}`)) n++;
   return { id: `room-${n}`, name: "New room", floor, kind: "other", x: Math.round(x * 100) / 100, z: 0, w: 3, d: 3, dims_label: null };
 }
+
+
+export type TourSource = { room: string; name: string; design_id: string; kind: "walkthrough" | "reveal" };
+export type TourStatus = {
+  plan_id: string;
+  status: "none" | "queued" | "running" | "done" | "failed";
+  video_url?: string;
+  error?: string;
+  sources: TourSource[];
+  max_rooms: number;
+};
+
+/** What a tour would hold right now, and the state of the last one. Free. */
+export const getTour = (id: string) => send<TourStatus>(`/floorplans/${id}/tour`);
+
+/** Join the rooms' walkthroughs (or before/after reveals) into one video. Free; runs in the background. */
+export const startTour = (id: string, refresh = false) =>
+  send<TourStatus>(`/floorplans/${id}/tour${refresh ? "?refresh=true" : ""}`, { method: "POST" });

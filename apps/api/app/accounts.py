@@ -20,6 +20,32 @@ COSTS = {
 }
 STARTER_CREDITS = int(os.getenv("ATELIER_STARTER_CREDITS", "10"))
 
+
+def _seconds_option(raw: str) -> list[int]:
+    found = sorted({int(x) for x in raw.replace(" ", "").split(",") if x.isdigit() and int(x) > 0})
+    return found or [4, 6, 8]
+
+
+# Clip lengths a user can pick. Veo 3.1 only makes 4, 6 or 8 seconds; for a model that allows other
+# lengths, change this list and FAL_VIDEO_DURATION_FORMAT together.
+WALKTHROUGH_SECONDS = _seconds_option(os.getenv("ATELIER_WALKTHROUGH_SECONDS", "4,6,8"))
+WALKTHROUGH_BASE_SECONDS = int(os.getenv("ATELIER_WALKTHROUGH_BASE_SECONDS", "8"))  # the length COSTS["walkthrough"] is for
+WALKTHROUGH_DEFAULT_SECONDS = int(os.getenv("ATELIER_WALKTHROUGH_DEFAULT_SECONDS", "6"))
+if WALKTHROUGH_DEFAULT_SECONDS not in WALKTHROUGH_SECONDS:
+    WALKTHROUGH_DEFAULT_SECONDS = WALKTHROUGH_SECONDS[-1]
+
+
+def walkthrough_cost(seconds: int) -> int:
+    """Credits for a clip of this length: the base price scaled by length, rounded up."""
+    return max(1, -(-COSTS["walkthrough"] * seconds // WALKTHROUGH_BASE_SECONDS))
+
+
+def walkthrough_options() -> dict:
+    return {
+        "options": [{"seconds": s, "cost": walkthrough_cost(s)} for s in WALKTHROUGH_SECONDS],
+        "default": WALKTHROUGH_DEFAULT_SECONDS,
+    }
+
 _db_path: Path | None = None
 
 

@@ -16,8 +16,8 @@ class WalkthroughError(RuntimeError):
 class VideoProvider(Protocol):
     name: str
 
-    def animate(self, image: Image.Image, prompt: str) -> bytes:
-        """Return MP4 bytes of a short video that starts from `image`."""
+    def animate(self, image: Image.Image, prompt: str, seconds: int | None = None) -> bytes:
+        """Return MP4 bytes of a short video that starts from `image`, `seconds` long when the model allows it."""
         ...
 
 
@@ -48,11 +48,11 @@ def build_walkthrough_prompt(mode: str, room_type: str | None = "room") -> str:
 
 
 def make_walkthrough(
-    image: Image.Image, mode: str, room_type: str | None, provider: VideoProvider
+    image: Image.Image, mode: str, room_type: str | None, provider: VideoProvider, seconds: int | None = None
 ) -> WalkthroughResult:
     prompt = build_walkthrough_prompt(mode, room_type)
     start = time.perf_counter()
-    video = provider.animate(image, prompt)
+    video = provider.animate(image, prompt) if seconds is None else provider.animate(image, prompt, seconds=seconds)
     if not video:
         raise WalkthroughError("The video service returned an empty file.")
     return WalkthroughResult(

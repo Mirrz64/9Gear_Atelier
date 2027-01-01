@@ -43,5 +43,15 @@ limited testing: the engine tests and the pure-Python API tests ran, the rest ne
 - **Referrals.** Off until `ATELIER_REFERRAL_CREDITS` is set above 0. A friend enters a code in their first 14 days and,
   on their first purchase, both get that many credits.
 
+## Walkthrough length and tour video (branch `feat/tour-video`)
+- **Choose the length.** A walkthrough can be 4, 6 or 8 seconds. Credits scale with length, rounded up
+  (`ATELIER_CREDITS_WALKTHROUGH` is the price for 8 s, so 4 s costs half). Veo 3.1 cannot make 5 or 10 seconds;
+  another video model could, by changing `ATELIER_WALKTHROUGH_SECONDS` and `FAL_VIDEO_DURATION_FORMAT`.
+- **Sound is off by default for Veo**, which halves the fal price. Turn it on in `FAL_VIDEO_ARGS`.
+- **Tour video.** On a plan's Rooms tab, one free 1080p video joins every designed room in plan order: a title card,
+  then each room's walkthrough if one exists, otherwise a before/after reveal. The floor plan stays on the left, the
+  current room lit and finished rooms tinted. Up to 12 rooms. `GET/POST /floorplans/{id}/tour`, built with ffmpeg
+  (`imageio-ffmpeg`, already in the Docker build).
+
 ## Not built yet
 - **Monthly plans.** Left until the pricing decision (credit packs, walkthrough cost and video model) is made.

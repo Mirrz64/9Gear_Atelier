@@ -41,7 +41,18 @@ class FalVideoProvider:
             return videos[0]["url"]
         raise WalkthroughError(f"Unexpected response from {result.keys() if isinstance(result, dict) else result}")
 
-    def animate(self, image: Image.Image, prompt: str) -> bytes:
+    def _settings(self, seconds: int | None) -> dict:
+        """Extra model settings. Veo makes sound by default, which doubles the price, so it is off
+        unless FAL_VIDEO_ARGS turns it on. The clip length goes in as the model expects it
+        (Veo wants "6s"; set FAL_VIDEO_DURATION_FORMAT="{seconds}" for models that want a bare number)."""
+        args = dict(self.extra)
+        if "veo" in self.model.lower():
+            args.setdefault("generate_audio", False)
+        if seconds:
+            args["duration"] = os.getenv("FAL_VIDEO_DURATION_FORMAT", "{seconds}s").format(seconds=seconds)
+        return args
+
+    def animate(self, image: Image.Image, prompt: str, seconds: int | None = None) -> bytes:
         tmp_path = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
@@ -49,7 +60,7 @@ class FalVideoProvider:
                 tmp_path = tmp.name
             url = self._fal.upload_file(tmp_path)
             result = self._fal.subscribe(
-                self.model, arguments={"prompt": prompt, "image_url": url, **self.extra}
+                self.model, arguments={"prompt": prompt, "image_url": url, **self._settings(seconds)}
             )
             r = self._httpx.get(self._video_url(result), timeout=300, follow_redirects=True)
             r.raise_for_status()
