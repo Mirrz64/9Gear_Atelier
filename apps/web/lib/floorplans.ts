@@ -249,6 +249,21 @@ export async function placeFromDesign(id: string, photoId: string, designId: str
   }
 }
 
+export type EventArrangement = "rounds" | "banquet" | "theatre" | "church";
+export const ARRANGEMENT_LABELS: Record<EventArrangement, string> = {
+  rounds: "Round tables",
+  banquet: "Long banquet tables",
+  theatre: "Theatre rows",
+  church: "Church pews",
+};
+
+/** Lay a hall out for a number of guests. Free and instant; replaces the furniture in that room. */
+export const eventLayout = (id: string, roomId: string, input: { guests: number; arrangement: EventArrangement; seats: number; stage: boolean }) =>
+  send<FloorPlan & { seated: number; guests: number; notes: string[]; issues: { piece: string | null; kind: string; message: string }[] }>(
+    `/floorplans/${id}/rooms/${roomId}/event-layout`,
+    jsonBody(input),
+  );
+
 export const deleteFloorplan = (id: string) => send<void>(`/floorplans/${id}`, { method: "DELETE" });
 
 /* ---------- checks shown before the user confirms a layout ---------- */

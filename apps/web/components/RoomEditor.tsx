@@ -34,6 +34,8 @@ const COLOURS: Record<string, string> = {
   chair: "#b08d6a", armchair: "#a9805f", sofa: "#a38a74", coffee_table: "#8f6f55", tv_unit: "#5f5a57",
   dining_table: "#9a7656", dining_chair: "#b08d6a", bookshelf: "#6f5540", kitchen_counter: "#b9b2a6",
   rug: "#d8cdbd", plant: "#7d9a6b", lamp: "#e6d28a", other: "#a29b94",
+  round_table: "#d9c9ad", long_table: "#d2bf9f", chair_row: "#9c9287", pew: "#8a6a49", stage: "#6d5a80",
+  lectern: "#7a6650", altar: "#b6a27c",
 };
 const HAS_BACK = new Set(["bed", "sofa", "armchair", "chair", "dining_chair", "desk"]);
 const BACK_SIDE: Record<number, Wall> = { 0: "n", 90: "e", 180: "s", 270: "w" }; // opposite the way the front faces

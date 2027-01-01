@@ -7,7 +7,7 @@ import { StylePicker } from "@/components/StylePicker";
 import { ModeToggle } from "@/components/ModeToggle";
 import { ApiError, downloadImage, fileUrl, getStyles, type Mode, type StyleLibrary } from "@/lib/api";
 import {
-  checkRoom, furnishRoom, renderRoom, type FloorPlan, type Furniture, type Layout, type RoomCheck, type RoomRender, type Wall,
+  ARRANGEMENT_LABELS, checkRoom, eventLayout, furnishRoom, type EventArrangement, renderRoom, type FloorPlan, type Furniture, type Layout, type RoomCheck, type RoomRender, type Wall,
 } from "@/lib/floorplans";
 import styles from "@/app/floorplans/floorplans.module.css";
 
@@ -189,6 +189,28 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
     ? (opening.kind === "door" ? check?.doors : check?.windows)?.find((o) => o.index === opening.index) ?? null
     : null;
 
+  const [hall, setHall] = useState<{ guests: number; arrangement: EventArrangement; seats: number; stage: boolean }>({
+    guests: 100, arrangement: "rounds", seats: 10, stage: true,
+  });
+
+  async function layHall() {
+    setBusy("hall");
+    setMessage(null);
+    try {
+      const result = await eventLayout(plan.id, roomId, hall);
+      onPlan(result);
+      setPieceId(null);
+      setMessage({
+        text: result.notes.length ? result.notes.join(" ") : `Seats ${result.seated} of ${result.guests} guests.`,
+        error: result.seated < result.guests,
+      });
+    } catch (err) {
+      setMessage({ text: err instanceof ApiError ? err.message : "The hall could not be laid out.", error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const picked = pieces.find((f) => f.id === pieceId) ?? null;
   const issues = check?.issues ?? [];
 
@@ -302,6 +324,39 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
           Remove window
         </button>
       </div>
+
+      <details className={styles.pieceTools}>
+        <summary>Event hall layout</summary>
+        <p className="muted">Fill this room with tables or rows for a number of guests. It is instant and free, and it replaces the furniture in this room.</p>
+        <label className="field">
+          <span className="field__label">Guests</span>
+          <input type="number" min={1} max={2000} value={hall.guests} onChange={(e) => setHall({ ...hall, guests: Number(e.target.value) })} />
+        </label>
+        <label className="field">
+          <span className="field__label">Arrangement</span>
+          <select value={hall.arrangement} onChange={(e) => setHall({ ...hall, arrangement: e.target.value as EventArrangement })}>
+            {(Object.keys(ARRANGEMENT_LABELS) as EventArrangement[]).map((k) => (
+              <option key={k} value={k}>
+                {ARRANGEMENT_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(hall.arrangement === "rounds" || hall.arrangement === "banquet") && (
+          <label className="field">
+            <span className="field__label">Seats per table</span>
+            <input type="number" min={4} max={14} value={hall.seats} onChange={(e) => setHall({ ...hall, seats: Number(e.target.value) })} />
+          </label>
+        )}
+        {hall.arrangement !== "church" && (
+          <label className="field">
+            <input type="checkbox" checked={hall.stage} onChange={(e) => setHall({ ...hall, stage: e.target.checked })} /> Include a stage
+          </label>
+        )}
+        <button type="button" className="secondary" disabled={!ready || busy !== null || hall.guests < 1} onClick={layHall}>
+          {busy === "hall" ? "Laying out…" : "Lay out the hall"}
+        </button>
+      </details>
 
       <div className={styles.actions}>
         <button type="button" className="primary" disabled={!ready || !style || busy !== null} onClick={suggest}>

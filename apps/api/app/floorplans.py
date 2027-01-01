@@ -22,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from atelier_engine import (
     AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidQuote, InvalidPalette, InvalidRoomType, ModelRouter,
     InvalidVariations, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout,
-    check_room, check_variations, clean_layout, door_openings, draft_quote, finalise_quote, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
+    check_room, check_variations, clean_layout, door_openings, plan_event_room, EVENT_ARRANGEMENTS, draft_quote, finalise_quote, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -342,6 +342,31 @@ def build_router(
         _write(record)
         body = _public(record)
         body["failed"] = failed
+        return body
+
+    @router.post("/{plan_id}/rooms/{room_id}/event-layout")
+    async def event_layout(plan_id: str, room_id: str, data: dict = Body(...), user=Depends(signed_in)):
+        """Lay the hall out for a number of guests (round tables, banquet tables, theatre rows or church pews).
+        This is plain geometry, so it is free and instant. It replaces the furniture in that room."""
+        record = _load_owned(plan_id, user)
+        layout = clean_layout(record["layout"])
+        _room_of(layout, room_id)
+        arrangement = str(data.get("arrangement") or "rounds")
+        try:
+            guests, seats = int(data.get("guests") or 0), int(data.get("seats") or 10)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, "Guests and seats must be whole numbers.") from exc
+        if guests < 1:
+            raise HTTPException(422, "Enter how many guests to seat.")
+        if arrangement not in EVENT_ARRANGEMENTS:
+            raise HTTPException(422, f"Choose one of: {', '.join(EVENT_ARRANGEMENTS)}.")
+        plan = plan_event_room(layout, room_id, guests, arrangement, seats, bool(data.get("stage", True)))
+        record["layout"] = plan.layout.to_dict()
+        record["updated_at"] = time.time()
+        _write(record)
+        body = _public(record)
+        body["seated"], body["guests"], body["notes"] = plan.seated, plan.guests, plan.notes
+        body["issues"] = [vars(i) for i in check_room(plan.layout, room_id)]
         return body
 
     @router.post("/{plan_id}/photos/{photo_id}/designs/{design_id}/place")

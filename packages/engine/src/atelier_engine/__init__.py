@@ -67,3 +67,7 @@ __all__ += [
 from .moodboard import palette_from_text, render_moodboard  # noqa: E402
 
 __all__ += ["palette_from_text", "render_moodboard"]
+
+from .eventlayout import ARRANGEMENTS as EVENT_ARRANGEMENTS, EventPlan, plan_event_room  # noqa: E402
+
+__all__ += ["EVENT_ARRANGEMENTS", "EventPlan", "plan_event_room"]

@@ -44,6 +44,11 @@ FURNITURE_TYPES = (
     "tv_unit", "dining_table", "dining_chair", "bookshelf", "kitchen_counter", "rug", "plant", "lamp", "other",
 )
 
+# Pieces for event halls. They are placed by eventlayout.py, not suggested by the model, so they are kept out of
+# FURNITURE_TYPES (which is what the furnishing prompt offers the model) but are accepted when a layout is cleaned.
+EVENT_FURNITURE = ("round_table", "long_table", "chair_row", "pew", "stage", "lectern", "altar")
+ALL_FURNITURE = FURNITURE_TYPES + EVENT_FURNITURE
+
 # Names that tell us the kind when the model leaves it out or uses its own word.
 _KIND_HINTS = (
     ("bathroom", ("bath", "en-suite", "ensuite", "en suite", "shower", "wc", "toilet", "cloak")),
@@ -265,7 +270,7 @@ def _clean_furniture(raw, by_key: dict) -> list[Furniture]:
         x, z = min(max(x, 0.0), max(room.w - w, 0.0)), min(max(z, 0.0), max(room.d - d, 0.0))
 
         kind = _text(entry.get("type"), 30).lower().replace(" ", "_").replace("-", "_")
-        kind = kind if kind in FURNITURE_TYPES else "other"
+        kind = kind if kind in ALL_FURNITURE else "other"
         rotation = _number(entry.get("rotation"))
         rotation = int(round((rotation or 0) / 90.0)) % 4 * 90
 

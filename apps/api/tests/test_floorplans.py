@@ -496,3 +496,37 @@ def test_a_quote_needs_furniture_first(make_client):
     client = make_client(FakeAnalyst(json.dumps(PLAN)))
     plan_id = upload(client).json()["id"]
     assert client.post(f"/floorplans/{plan_id}/quote", headers={"x-user": "u1"}).status_code == 409
+
+
+# ---------- event hall layouts ----------
+
+HALL_PLAN = {
+    "floors": ["Ground floor"],
+    "rooms": [{"id": "hall", "name": "Main hall", "floor": 0, "kind": "other", "x": 0, "z": 0, "w": 16, "d": 12}],
+    "doors": [{"a": "hall", "b": "outside"}],
+}
+
+
+def test_an_event_layout_is_free_and_reports_who_is_seated(make_client):
+    client = make_client(FakeAnalyst(json.dumps(HALL_PLAN)))
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/rooms/hall/event-layout",
+                      json={"guests": 60, "arrangement": "rounds", "seats": 10, "stage": True}, headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["seated"] == 60 and body["guests"] == 60
+    assert {f["type"] for f in body["layout"]["furniture"]} == {"round_table", "stage"}
+    assert accounts.balance("u1") == before
+
+
+def test_event_layout_rejects_bad_input(make_client):
+    client = make_client(FakeAnalyst(json.dumps(HALL_PLAN)))
+    plan_id = upload(client).json()["id"]
+    url = f"/floorplans/{plan_id}/rooms/hall/event-layout"
+    h = {"x-user": "u1"}
+    assert client.post(url, json={"guests": 0}, headers=h).status_code == 422
+    assert client.post(url, json={"guests": 10, "arrangement": "disco"}, headers=h).status_code == 422
+    assert client.post(url, json={"guests": "many"}, headers=h).status_code == 422
+    assert client.post(f"/floorplans/{plan_id}/rooms/ghost/event-layout", json={"guests": 10}, headers=h).status_code == 404
+    assert client.post(url, json={"guests": 10}, headers={"x-user": "u2"}).status_code == 404
