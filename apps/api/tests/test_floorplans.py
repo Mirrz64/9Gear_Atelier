@@ -585,6 +585,7 @@ def test_making_a_tour_is_free_is_reused_and_is_private(make_client, tmp_path, m
     before = accounts.balance("u1")
     res = client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"})
     assert res.status_code == 202
+    assert [s["room"] for s in res.json()["sources"]] == ["hall", "lounge"]   # the page relies on this
     status = client.get(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"}).json()
     assert status["status"] == "done" and status["video_url"].endswith("/tour.mp4")
     assert calls == [[("hall", "walkthrough"), ("lounge", "reveal")]]

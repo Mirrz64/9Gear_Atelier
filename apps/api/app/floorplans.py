@@ -513,10 +513,14 @@ def build_router(
         Free, because it only joins pictures and clips that already exist. Poll GET until done or failed."""
         record = _load_owned(plan_id, user)
         current = _tour_status(plan_id)
+
+        def full(status: dict) -> dict:
+            return {**status, "sources": _tour_sources(record), "max_rooms": TOUR_MAX_STOPS}
+
         if current["status"] in {"queued", "running"}:
-            return current
+            return full(current)
         if current["status"] == "done" and not refresh:
-            return current
+            return full(current)
         sources = _tour_sources(record)
         if len(sources) < 2:
             raise HTTPException(409, "Design at least two rooms first. A tour needs a design in each room it shows.")
@@ -529,7 +533,7 @@ def build_router(
         background.add_task(
             _run_tour, plan_id, record, sources, record.get("name") or "Home tour", brand or "Room tour", footer
         )
-        return status
+        return full(status)
 
     # ---------- a quote for the furniture on the plan ----------
 

@@ -31,7 +31,7 @@ export function TourPanel({ plan }: { plan: FloorPlan }) {
     if (!working) return;
     timer.current = setTimeout(() => {
       getTour(plan.id)
-        .then(setTour)
+        .then((next) => setTour((prev) => ({ ...next, sources: next.sources ?? prev?.sources ?? [] })))
         .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "Lost track of the tour. Reload to check."));
     }, POLL_MS);
     return () => {
@@ -42,7 +42,8 @@ export function TourPanel({ plan }: { plan: FloorPlan }) {
   async function make(refresh = false) {
     setError(null);
     try {
-      setTour(await startTour(plan.id, refresh));
+      const next = await startTour(plan.id, refresh);
+      setTour((prev) => ({ ...next, sources: next.sources ?? prev?.sources ?? [], max_rooms: next.max_rooms ?? prev?.max_rooms ?? 12 }));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "The tour could not be started.");
     }
@@ -58,7 +59,7 @@ export function TourPanel({ plan }: { plan: FloorPlan }) {
   }
 
   // Nothing designed yet, or the server has no tour support: stay out of the way.
-  if (!tour || tour.sources.length === 0) return null;
+  if (!tour || !tour.sources || tour.sources.length === 0) return null;
 
   const walk = tour.sources.filter((s) => s.kind === "walkthrough").length;
   const reveal = tour.sources.length - walk;
