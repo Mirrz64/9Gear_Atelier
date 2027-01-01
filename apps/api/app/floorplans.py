@@ -21,8 +21,8 @@ from fastapi.concurrency import run_in_threadpool
 
 from atelier_engine import (
     AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidPalette, InvalidRoomType, ModelRouter,
-    NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout, clean_layout,
-    furnish_room, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
+    NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout, check_room, clean_layout,
+    door_spots, furnish_room, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -216,6 +216,22 @@ def build_router(
                           or any(f.id == i.piece and f.room == room_id for f in result.layout.furniture)]
         body["attempts"] = result.attempts
         return body
+
+    @router.post("/{plan_id}/rooms/{room_id}/check")
+    async def check(plan_id: str, room_id: str, data: dict = Body(default_factory=dict), user=Depends(signed_in)):
+        """Check a room's furniture as the person has it on screen (saved or not). Free, saves nothing.
+        Returns the problems plus where the doors and windows are, in the room's own coordinates."""
+        _load_owned(plan_id, user)
+        try:
+            layout = clean_layout(data.get("layout") or {})
+        except FloorplanError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        room = _room_of(layout, room_id)
+        return {
+            "issues": [vars(i) for i in check_room(layout, room_id)],
+            "doors": [{"wall": w, "offset": o, "width": wd} for w, o, wd in door_spots(layout, room)],
+            "windows": [{"wall": w.wall, "offset": w.offset, "width": w.width} for w in layout.windows if w.room == room_id],
+        }
 
     def _room_of(layout, room_id: str):
         for room in layout.rooms:

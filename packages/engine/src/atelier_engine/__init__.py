@@ -52,11 +52,11 @@ from .floorplan import (  # noqa: E402
     build_floorplan_prompt, clean_layout, guess_kind, parse_floorplan, read_floorplan,
 )
 
-from .furnishing import Furnishing, Issue, check_layout, check_room, furnish_room  # noqa: E402
+from .furnishing import Furnishing, Issue, check_layout, check_room, door_spots, furnish_room  # noqa: E402
 
 from .topdown import StyledRoom, render_topdown, style_room  # noqa: E402
 
-__all__ += ["Furnishing", "Issue", "check_layout", "check_room", "furnish_room",
+__all__ += ["Furnishing", "Issue", "check_layout", "check_room", "door_spots", "furnish_room",
             "StyledRoom", "render_topdown", "style_room"]
 
 __all__ += [

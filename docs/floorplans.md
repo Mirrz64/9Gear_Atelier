@@ -97,3 +97,14 @@ the drawing next to the styled picture, and don't present the styled one as meas
 
 Pictures are saved in the plan's folder as `sketch-<room>.png` and `render-<room>.png` (one of each per room, replaced
 when redrawn) and are deleted with the plan. The web app shows both next to each other on the plan's **Furnish** tab.
+
+## Moving furniture by hand
+
+The Furnish tab draws the room as an interactive picture (`RoomEditor`). Drag a piece to move it; it snaps to
+walls and to the edges of other pieces (hold Alt to turn snapping off). Select a piece, then use the arrow keys
+to nudge it (Shift for bigger steps), `R` to turn it a quarter-turn and Delete to remove it. "Add a piece" puts
+a new one in the middle of the room. Edits are unsaved until Confirm layout is pressed.
+
+`POST /floorplans/{id}/rooms/{room_id}/check` takes `{"layout": ...}` and returns the layout problems for that
+room plus where its doors and windows are. It is free and saves nothing; the page calls it a moment after each
+change so pieces with a problem get a red outline.

@@ -304,3 +304,31 @@ def test_deleting_a_plan_removes_its_pictures(make_client, tmp_path):
                 headers={"x-user": "u1"})
     assert client.delete(f"/floorplans/{plan_id}", headers={"x-user": "u1"}).status_code == 204
     assert not (tmp_path / "floorplans" / plan_id).exists()
+
+
+def test_checking_a_room_is_free_reports_issues_and_door_positions(make_client):
+    analyst = FakeAnalyst(json.dumps(PLAN))
+    client = make_client(analyst)
+    plan = upload(client).json()
+    before = accounts.balance("u1")
+    layout = plan["layout"]
+    layout["furniture"] = [
+        {"id": "a", "room": "lounge", "type": "sofa", "x": 0.0, "z": 0.0, "w": 2.1, "d": 0.9, "rotation": 0, "name": ""},
+        {"id": "b", "room": "lounge", "type": "tv_unit", "x": 1.0, "z": 0.3, "w": 1.4, "d": 0.4, "rotation": 0, "name": ""},
+    ]
+    res = client.post(f"/floorplans/{plan['id']}/rooms/lounge/check", json={"layout": layout}, headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert any(i["kind"] == "overlap" for i in body["issues"])
+    assert isinstance(body["doors"], list) and isinstance(body["windows"], list)
+    assert accounts.balance("u1") == before  # free
+    saved = client.get(f"/floorplans/{plan['id']}", headers={"x-user": "u1"}).json()
+    assert saved["layout"]["furniture"] == []  # nothing was saved
+
+
+def test_checking_an_unknown_room_is_a_404(make_client):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan = upload(client).json()
+    res = client.post(f"/floorplans/{plan['id']}/rooms/ghost/check", json={"layout": plan["layout"]},
+                      headers={"x-user": "u1"})
+    assert res.status_code == 404

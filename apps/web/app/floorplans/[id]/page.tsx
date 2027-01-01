@@ -57,7 +57,7 @@ function Plan({ id }: { id: string }) {
       setPlan(saved);
       setLayout(saved.layout);
       setDirty(false);
-      setTab("3d");
+      if (tab === "check") setTab("3d");
       setMessage({ text: "Layout confirmed." });
     } catch (err) {
       setMessage({ text: err instanceof ApiError ? err.message : "The layout could not be saved.", error: true });

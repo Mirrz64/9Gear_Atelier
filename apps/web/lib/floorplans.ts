@@ -165,6 +165,16 @@ const jsonBody = (body: unknown): RequestInit => ({
 export const drawSketch = (id: string, roomId: string) =>
   send<{ sketch_url: string }>(`/floorplans/${id}/rooms/${roomId}/sketch`, { method: "POST" });
 
+export type RoomCheck = {
+  issues: RoomIssue[];
+  doors: { wall: Wall; offset: number; width: number }[];
+  windows: { wall: Wall; offset: number; width: number }[];
+};
+
+/** Check the furniture in one room as it is on screen, saved or not. Free. */
+export const checkRoom = (id: string, roomId: string, layout: Layout) =>
+  send<RoomCheck>(`/floorplans/${id}/rooms/${roomId}/check`, jsonBody({ layout }));
+
 /** Ask for furniture in one room. Uses credits (refunded if it fails). */
 export async function furnishRoom(id: string, roomId: string, style: string): Promise<FurnishResult> {
   try {
