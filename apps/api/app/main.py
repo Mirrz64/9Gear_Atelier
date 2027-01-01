@@ -1038,3 +1038,21 @@ def leave_team(person: User = Depends(own_signed_in)):
         raise HTTPException(409, "You're not a member of another studio's team.")
     accounts.remove_member(owner, person.id)
     return _team_body(person)
+
+
+# ---------- referrals ----------
+
+
+@app.get("/referral")
+def referral(user: User = Depends(signed_in)):
+    return accounts.referral_status(user.id)
+
+
+@app.post("/referral/redeem")
+def redeem_referral(data: dict = Body(...), user: User = Depends(signed_in)):
+    """Enter a friend's code. When you first buy credits, you both get a bonus."""
+    try:
+        accounts.redeem_referral(str(data.get("code") or ""), user.id)
+    except accounts.ReferralError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return accounts.referral_status(user.id)

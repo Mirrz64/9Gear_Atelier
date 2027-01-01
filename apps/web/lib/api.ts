@@ -167,6 +167,10 @@ export const joinTeam = (code: string) => call<Team>("/team/join", json("POST", 
 export const removeTeamMember = (id: string) => call<Team>(`/team/members/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const leaveTeam = () => call<Team>("/team/leave", { method: "POST" });
 
+export type Referral = { enabled: boolean; credits: number; code: string; redeemed: boolean; rewarded_count: number; max: number };
+export const getReferral = () => call<Referral>("/referral");
+export const redeemReferral = (code: string) => call<Referral>("/referral/redeem", json("POST", { code }));
+
 export type DeletedAccount = {
   deleted: boolean;
   designs_removed: number;

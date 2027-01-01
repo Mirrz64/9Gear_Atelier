@@ -70,6 +70,13 @@ def init(path: Path) -> None:
             );
             """
         )
+        if "referral_code" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN referral_code TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_referral ON users(referral_code)")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS referrals ("
+            " referee_id TEXT PRIMARY KEY, referrer_id TEXT NOT NULL, created_at REAL NOT NULL, rewarded_at REAL)"
+        )
         design_columns = {row["name"] for row in db.execute("PRAGMA table_info(designs)")}
         if "batch_id" not in design_columns:
             db.execute("ALTER TABLE designs ADD COLUMN batch_id TEXT")
@@ -269,6 +276,7 @@ def fulfil_order(order_id: str, paid_minor: int, currency: str) -> str:
             "INSERT INTO ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, 'purchase', ?, ?)",
             (row["user_id"], row["credits"], order_id, now),
         )
+        _reward_referral(db, row["user_id"], order_id, now)
         db.execute("COMMIT")
         return "paid"
 
@@ -313,7 +321,7 @@ def erase_user(user_id: str) -> None:
         db.execute("DELETE FROM designs WHERE owner_id = ?", (user_id,))
         db.execute("DELETE FROM team_members WHERE member_id = ? OR owner_id = ?", (user_id, user_id))
         db.execute("DELETE FROM team_invites WHERE owner_id = ?", (user_id,))
-        db.execute("UPDATE users SET email = '', deleted_at = ? WHERE id = ?", (time.time(), user_id))
+        db.execute("UPDATE users SET email = '', referral_code = NULL, deleted_at = ? WHERE id = ?", (time.time(), user_id))
         db.execute("COMMIT")
 
 
@@ -410,3 +418,95 @@ def remove_member(owner_id: str, member_id: str) -> bool:
     with _connect() as db:
         cur = db.execute("DELETE FROM team_members WHERE member_id = ? AND owner_id = ?", (member_id, owner_id))
         return cur.rowcount > 0
+
+
+# ---------- referrals: a friend enters your code, and when they first buy credits you both get some ----------
+
+REFERRAL_CREDITS = int(os.getenv("ATELIER_REFERRAL_CREDITS", "0"))   # 0 switches referrals off
+REFERRAL_MAX_REWARDS = int(os.getenv("ATELIER_REFERRAL_MAX_PER_PERSON", "20"))
+REFERRAL_WINDOW_DAYS = 14                                            # a code can only be entered by fairly new accounts
+
+
+class ReferralError(Exception):
+    def __init__(self, message: str, status: int = 409):
+        super().__init__(message)
+        self.status = status
+
+
+def referral_code(user_id: str) -> str:
+    """This person's code, made the first time it is asked for."""
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT referral_code FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            db.execute("ROLLBACK")
+            raise ReferralError("Account not found.", 404)
+        code = row["referral_code"]
+        if not code:
+            code = secrets.token_urlsafe(6).replace("_", "x").replace("-", "y")[:8].upper()
+            db.execute("UPDATE users SET referral_code = ? WHERE id = ?", (code, user_id))
+        db.execute("COMMIT")
+        return code
+
+
+def referral_status(user_id: str) -> dict:
+    with _connect() as db:
+        mine = db.execute("SELECT referrer_id, rewarded_at FROM referrals WHERE referee_id = ?", (user_id,)).fetchone()
+        rewarded = db.execute(
+            "SELECT COUNT(*) FROM referrals WHERE referrer_id = ? AND rewarded_at IS NOT NULL", (user_id,)
+        ).fetchone()[0]
+    return {
+        "enabled": REFERRAL_CREDITS > 0,
+        "credits": REFERRAL_CREDITS,
+        "code": referral_code(user_id) if REFERRAL_CREDITS > 0 else "",
+        "redeemed": mine is not None,
+        "rewarded_count": rewarded,
+        "max": REFERRAL_MAX_REWARDS,
+    }
+
+
+def redeem_referral(code: str, user_id: str) -> None:
+    if REFERRAL_CREDITS <= 0:
+        raise ReferralError("Referrals aren't open right now.", 404)
+    code = (code or "").strip().upper()
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        referrer = db.execute("SELECT id FROM users WHERE referral_code = ? AND deleted_at IS NULL", (code,)).fetchone() if code else None
+        me = db.execute("SELECT created_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        problem = None
+        if referrer is None:
+            problem = "That code isn't valid."
+        elif me is None:
+            problem = "Account not found."
+        elif referrer["id"] == user_id:
+            problem = "That's your own code."
+        elif db.execute("SELECT 1 FROM referrals WHERE referee_id = ?", (user_id,)).fetchone():
+            problem = "You've already entered a code."
+        elif me["created_at"] < time.time() - REFERRAL_WINDOW_DAYS * 86400:
+            problem = f"Codes can only be entered in the first {REFERRAL_WINDOW_DAYS} days of an account."
+        elif db.execute("SELECT 1 FROM ledger WHERE user_id = ? AND reason = 'purchase'", (user_id,)).fetchone():
+            problem = "Codes can only be entered before your first purchase."
+        if problem:
+            db.execute("ROLLBACK")
+            raise ReferralError(problem, 404 if referrer is None else 409)
+        db.execute("INSERT INTO referrals (referee_id, referrer_id, created_at) VALUES (?, ?, ?)", (user_id, referrer["id"], time.time()))
+        db.execute("COMMIT")
+
+
+def _reward_referral(db, buyer_id: str, order_id: str, now: float) -> None:
+    """Inside fulfil_order's transaction: a referred person's first purchase pays both of them, once."""
+    if REFERRAL_CREDITS <= 0:
+        return
+    row = db.execute("SELECT referrer_id FROM referrals WHERE referee_id = ? AND rewarded_at IS NULL", (buyer_id,)).fetchone()
+    if row is None:
+        return
+    earlier = db.execute("SELECT COUNT(*) FROM ledger WHERE user_id = ? AND reason = 'purchase' AND ref != ?", (buyer_id, order_id)).fetchone()[0]
+    if earlier:
+        return
+    given = db.execute("SELECT COUNT(*) FROM referrals WHERE referrer_id = ? AND rewarded_at IS NOT NULL", (row["referrer_id"],)).fetchone()[0]
+    db.execute("UPDATE referrals SET rewarded_at = ? WHERE referee_id = ?", (now, buyer_id))
+    for person in (buyer_id, row["referrer_id"]) if given < REFERRAL_MAX_REWARDS else (buyer_id,):
+        db.execute(
+            "INSERT INTO ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, 'referral', ?, ?)",
+            (person, REFERRAL_CREDITS, order_id, now),
+        )
