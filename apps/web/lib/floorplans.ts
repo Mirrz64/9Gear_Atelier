@@ -89,6 +89,26 @@ export type Layout = {
   notes: string;
 };
 
+export type PhotoDesign = {
+  id: string;
+  image_url: string;
+  original_url: string;
+  mode: string;
+  style: string;
+  variant: number | null;
+  palette: string;
+  created_at: number;
+};
+
+/** A photo attached to one room of the plan, with the designs made from it. */
+export type RoomPhoto = {
+  id: string;
+  room: string;
+  url: string;
+  created_at: number;
+  designs: PhotoDesign[];
+};
+
 export type FloorPlan = {
   id: string;
   name: string;
@@ -97,6 +117,7 @@ export type FloorPlan = {
   updated_at: number;
   confirmed: boolean;
   layout: Layout;
+  photos?: RoomPhoto[];
 };
 
 export type FloorPlanSummary = Omit<FloorPlan, "layout"> & { room_count: number };
@@ -133,10 +154,11 @@ export const listFloorplans = () => send<{ floorplans: FloorPlanSummary[] }>("/f
 
 export const getFloorplan = (id: string) => send<FloorPlan>(`/floorplans/${id}`);
 
-export async function uploadFloorplan(file: File, name: string): Promise<FloorPlan> {
+export async function uploadFloorplan(file: File, name: string, hint = ""): Promise<FloorPlan> {
   const form = new FormData();
   form.append("image", file);
   form.append("name", name);
+  form.append("hint", hint);
   try {
     return await send<FloorPlan>("/floorplans", { method: "POST", body: form });
   } finally {
@@ -150,6 +172,98 @@ export const saveFloorplan = (id: string, layout: Layout, name?: string) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ layout, name }),
   });
+
+export type RoomIssue = { piece: string | null; kind: string; message: string };
+export type FurnishResult = FloorPlan & { issues: RoomIssue[]; attempts: number };
+export type RoomRender = { sketch_url: string; image_url: string; provider: string; seconds: number };
+
+const jsonBody = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** The room drawn from above exactly as saved. Free. */
+export const drawSketch = (id: string, roomId: string) =>
+  send<{ sketch_url: string }>(`/floorplans/${id}/rooms/${roomId}/sketch`, { method: "POST" });
+
+export type RoomCheck = {
+  issues: RoomIssue[];
+  /** `index` is the opening's place in layout.doors / layout.windows, so it can be edited. */
+  doors: { index: number; wall: Wall; offset: number; width: number }[];
+  windows: { index: number; wall: Wall; offset: number; width: number }[];
+};
+
+/** Check the furniture in one room as it is on screen, saved or not. Free. */
+export const checkRoom = (id: string, roomId: string, layout: Layout) =>
+  send<RoomCheck>(`/floorplans/${id}/rooms/${roomId}/check`, jsonBody({ layout }));
+
+/** Ask for furniture in one room. Uses credits (refunded if it fails). */
+export async function furnishRoom(id: string, roomId: string, style: string): Promise<FurnishResult> {
+  try {
+    return await send<FurnishResult>(`/floorplans/${id}/rooms/${roomId}/furnish`, jsonBody({ style }));
+  } finally {
+    creditsChanged();
+  }
+}
+
+/** Dress the drawn room in a style. Uses credits (refunded if it fails). */
+export async function renderRoom(id: string, roomId: string, mode: string, style: string): Promise<RoomRender> {
+  try {
+    return await send<RoomRender>(`/floorplans/${id}/rooms/${roomId}/render`, jsonBody({ mode, style }));
+  } finally {
+    creditsChanged();
+  }
+}
+
+/** Attach a photo to one of the plan's rooms. Free. */
+export function uploadRoomPhoto(id: string, roomId: string, file: File): Promise<FloorPlan> {
+  const form = new FormData();
+  form.append("image", file);
+  return send<FloorPlan>(`/floorplans/${id}/rooms/${roomId}/photos`, { method: "POST", body: form });
+}
+
+export const deleteRoomPhoto = (id: string, photoId: string) =>
+  send<FloorPlan>(`/floorplans/${id}/photos/${photoId}`, { method: "DELETE" });
+
+/** Design the room in a photo, using the room's type and size from the plan. Uses credits (refunded if it fails). */
+export async function designRoomPhoto(
+  id: string,
+  photoId: string,
+  input: { mode: string; style: string; variations: number },
+): Promise<FloorPlan & { failed: number }> {
+  try {
+    return await send<FloorPlan & { failed: number }>(`/floorplans/${id}/photos/${photoId}/design`, jsonBody(input));
+  } finally {
+    creditsChanged();
+  }
+}
+
+/** Read a finished design and place its furniture on the plan (an estimate the person can drag). Uses credits. */
+export async function placeFromDesign(id: string, photoId: string, designId: string): Promise<FloorPlan & { room: string }> {
+  try {
+    return await send<FloorPlan & { room: string }>(`/floorplans/${id}/photos/${photoId}/designs/${designId}/place`, {
+      method: "POST",
+    });
+  } finally {
+    creditsChanged();
+  }
+}
+
+export type EventArrangement = "rounds" | "banquet" | "theatre" | "church";
+export const ARRANGEMENT_LABELS: Record<EventArrangement, string> = {
+  rounds: "Round tables",
+  banquet: "Long banquet tables",
+  theatre: "Theatre rows",
+  church: "Church pews",
+};
+
+/** Lay a hall out for a number of guests. Free and instant; replaces the furniture in that room. */
+export const eventLayout = (id: string, roomId: string, input: { guests: number; arrangement: EventArrangement; seats: number; stage: boolean }) =>
+  send<FloorPlan & { seated: number; guests: number; notes: string[]; issues: { piece: string | null; kind: string; message: string }[] }>(
+    `/floorplans/${id}/rooms/${roomId}/event-layout`,
+    jsonBody(input),
+  );
 
 export const deleteFloorplan = (id: string) => send<void>(`/floorplans/${id}`, { method: "DELETE" });
 

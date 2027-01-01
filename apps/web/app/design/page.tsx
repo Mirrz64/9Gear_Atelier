@@ -9,7 +9,9 @@ import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
 import { PalettePicker } from "@/components/PalettePicker";
 import { PhotoDrop } from "@/components/PhotoDrop";
+import { ExtrasPicker } from "@/components/ExtrasPicker";
 import { QuotePanel } from "@/components/QuotePanel";
+import { ShareLinks } from "@/components/ShareLinks";
 import { ReelPanel } from "@/components/ReelPanel";
 import { RefineBox } from "@/components/RefineBox";
 import { WalkthroughPanel } from "@/components/WalkthroughPanel";
@@ -20,11 +22,14 @@ import {
   downloadImage,
   fileUrl,
   getDesign,
+  getExtras,
   getPalettes,
+  getVersions,
   getStyles,
   MAX_VARIATIONS,
   refineDesign,
   type Design,
+  type ExtraOption,
   type Mode,
   type Palette,
   type StyleLibrary,
@@ -55,8 +60,11 @@ function Designer() {
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<Design | null>(null);
   const [history, setHistory] = useState<Design[]>([]);
+  const [compareId, setCompareId] = useState<string>("");
   const [palettes, setPalettes] = useState<Palette[]>([]);
   const [palette, setPalette] = useState("auto");
+  const [extraOptions, setExtraOptions] = useState<Record<string, ExtraOption[]>>({});
+  const [extras, setExtras] = useState<string[]>([]);
   const [customColours, setCustomColours] = useState<string[]>(["#1F2A44", "#C8A55A"]);
   const [variations, setVariations] = useState(2);
   const canvasRef = useRef<HTMLElement>(null);
@@ -72,6 +80,9 @@ function Designer() {
     getPalettes()
       .then(setPalettes)
       .catch(() => setPalettes([])); // Auto and custom colours still work without presets
+    getExtras()
+      .then(setExtraOptions)
+      .catch(() => setExtraOptions({})); // add-ons are optional
 
     // Opened from the projects page: /?design=<id>
     const id = new URLSearchParams(window.location.search).get("design");
@@ -81,6 +92,10 @@ function Designer() {
           setMode(d.mode);
           setDesign(d);
           setHistory([d]);
+          // earlier versions made from the same photo, so the history survives leaving and coming back
+          getVersions(d.id)
+            .then((r) => r.versions.length > 0 && setHistory(r.versions))
+            .catch(() => undefined);
         })
         .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "That design could not be opened."));
     }
@@ -118,6 +133,7 @@ function Designer() {
 
   function changeMode(next: Mode) {
     setMode(next);
+    setExtras([]); // add-ons differ between interior and event designs
     setStyleKey(library?.[next][0]?.key ?? "");
   }
 
@@ -144,6 +160,7 @@ function Designer() {
         variations,
         palette,
         colours: palette === "custom" ? customColours : [],
+        extras,
       });
       setDesign(batch.designs[0]);
       setHistory((h) => [...batch.designs, ...h]);
@@ -271,6 +288,13 @@ function Designer() {
             />
           </div>
 
+          {(extraOptions[mode]?.length ?? 0) > 0 && (
+            <div className="group">
+              <h2 className="group__title">Lighting and drapery</h2>
+              <ExtrasPicker options={extraOptions[mode] ?? []} value={extras} disabled={generating} onChange={setExtras} />
+            </div>
+          )}
+
           <div className="group">
             <h2 className="group__title">Options</h2>
             <fieldset className="toggle toggle--three" disabled={generating}>
@@ -379,6 +403,7 @@ function Designer() {
                 disabled={generating}
               />
               <QuotePanel key={`quote-${design.id}`} designId={design.id} disabled={generating} />
+              <ShareLinks key={`share-${design.id}`} designId={design.id} />
             </>
           ) : previewUrl ? (
             <div className="frame">
@@ -418,6 +443,30 @@ function Designer() {
                   </li>
                 ))}
               </ul>
+              {design && (
+                <div className="history__compare">
+                  <label className="field">
+                    <span className="field__label">Compare this version with</span>
+                    <select value={compareId} onChange={(e) => setCompareId(e.target.value)}>
+                      <option value="">Choose a version…</option>
+                      {history
+                        .filter((h) => h.id !== design.id)
+                        .map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {itemLabel(h)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {compareId && history.some((h) => h.id === compareId) && (
+                    <CompareSlider
+                      before={fileUrl(history.find((h) => h.id === compareId)!.image_url)}
+                      after={fileUrl(design.image_url)}
+                      afterAlt="The version you are viewing"
+                    />
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>

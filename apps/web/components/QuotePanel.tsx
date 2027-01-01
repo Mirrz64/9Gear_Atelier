@@ -15,8 +15,11 @@ import {
 import { formatMoney } from "@/lib/money";
 
 type Props = {
+  /** The design's id, or the floor plan's id when `plan` is set. */
   designId: string;
   disabled?: boolean;
+  /** Quote the furniture on a floor plan instead of a design's decor list. */
+  plan?: boolean;
 };
 
 // Mirrors the server's sums so totals update as you type; the server recalculates on save.
@@ -29,7 +32,8 @@ function totalsFor(q: Quote) {
   return { subtotal, markup, vat, total, deposit, balance: total - deposit };
 }
 
-export function QuotePanel({ designId, disabled }: Props) {
+export function QuotePanel({ designId, disabled, plan = false }: Props) {
+  const base = plan ? "/floorplans" : "/designs";
   const [quote, setQuote] = useState<Quote | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +41,7 @@ export function QuotePanel({ designId, disabled }: Props) {
   const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
-    getQuote(designId)
+    getQuote(designId, base)
       .then(setQuote)
       .catch(() => setQuote(null));
   }, [designId]);
@@ -72,14 +76,14 @@ export function QuotePanel({ designId, disabled }: Props) {
 
   const build = (refresh = false) =>
     run(async () => {
-      setQuote(await createQuote(designId, refresh));
+      setQuote(await createQuote(designId, refresh, base));
       setDirty(false);
     });
 
   const save = () =>
     run(async () => {
       if (!quote) return;
-      setQuote(await saveQuote(designId, quote));
+      setQuote(await saveQuote(designId, quote, base));
       setDirty(false);
       setNote("Quote saved.");
     });
@@ -98,6 +102,25 @@ export function QuotePanel({ designId, disabled }: Props) {
       setNote(`${additions.length} price${additions.length === 1 ? "" : "s"} added to your price list.`);
     });
 
+  /** A CSV grouped by supplier, for buying or hiring. It has unit prices but not your markup, so it is for you, not the client. */
+  function shoppingList() {
+    if (!quote) return;
+    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [...quote.lines].sort((a, b) => (a.supplier || "zzz").localeCompare(b.supplier || "zzz") || a.name.localeCompare(b.name));
+    const rows = [["Supplier", "Item", "Quantity", "Unit", "Unit price", "Line total"], ...lines.map((l) => [
+      l.supplier || "(no supplier)", l.name, l.quantity, l.unit, l.unit_price.toFixed(2), (l.quantity * l.unit_price).toFixed(2),
+    ])];
+    const blob = new Blob([rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "shopping-list.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section className="walk" aria-labelledby="quote-title" aria-busy={busy}>
       <h2 id="quote-title" className="decor__title">
@@ -107,7 +130,7 @@ export function QuotePanel({ designId, disabled }: Props) {
       {!quote ? (
         <div className="decor__start">
           <p className="decor__intro">
-            Turn the decor list into a priced quote using your price list. Set prices in{" "}
+            {plan ? "Price the furniture on this plan using your price list." : "Turn the decor list into a priced quote using your price list."} Set prices in{" "}
             <Link href="/studio" className="inline-link">
               studio settings
             </Link>
@@ -257,7 +280,7 @@ export function QuotePanel({ designId, disabled }: Props) {
             </button>
             {dirty ? (
               <span className="decor__note">Save to update the proposal.</span>
-            ) : (
+            ) : plan ? null : (
               <Link href={`/proposal/${designId}`} target="_blank" className="decor__action decor__action--link">
                 Open proposal
               </Link>
@@ -269,6 +292,9 @@ export function QuotePanel({ designId, disabled }: Props) {
                 Add {newPrices.length} new price{newPrices.length === 1 ? "" : "s"} to my price list
               </button>
             )}
+            <button type="button" className="chip" disabled={busy || !quote || quote.lines.length === 0} onClick={shoppingList}>
+              Download shopping list (CSV)
+            </button>
             <button type="button" className="chip" disabled={busy} onClick={() => build(true)}>
               Rebuild from decor list
             </button>

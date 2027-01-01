@@ -88,3 +88,49 @@ Code: `packages/engine/src/atelier_engine/topdown.py`.
   remove the labels. It returns the drawing and the styled picture together.
 The model can still drift from the layout, since the instruction is a request and not a guarantee. Always show
 the drawing next to the styled picture, and don't present the styled one as measured.
+
+### Routes for the top-down pictures
+| Method | Path | What it does | Credits |
+|---|---|---|---|
+| POST | `/floorplans/{id}/rooms/{room_id}/sketch` | Draw the room from above exactly as saved; no AI | free |
+| POST | `/floorplans/{id}/rooms/{room_id}/render` | `{"mode": "interior", "style": "scandinavian"}`: dress the drawing in a style | `ATELIER_CREDITS_TOPDOWN` (default 2), refunded on failure |
+
+Pictures are saved in the plan's folder as `sketch-<room>.png` and `render-<room>.png` (one of each per room, replaced
+when redrawn) and are deleted with the plan. The web app shows both next to each other on the plan's **Furnish** tab.
+
+## Moving furniture by hand
+
+The Furnish tab draws the room as an interactive picture (`RoomEditor`). Drag a piece to move it; it snaps to
+walls and to the edges of other pieces (hold Alt to turn snapping off). Select a piece, then use the arrow keys
+to nudge it (Shift for bigger steps), `R` to turn it a quarter-turn and Delete to remove it. "Add a piece" puts
+a new one in the middle of the room. Edits are unsaved until Confirm layout is pressed.
+
+`POST /floorplans/{id}/rooms/{room_id}/check` takes `{"layout": ...}` and returns the layout problems for that
+room plus where its doors and windows are. It is free and saves nothing; the page calls it a moment after each
+change so pieces with a problem get a red outline.
+
+## Reading plans by boxes, and tracing by hand
+
+AI models are poor at giving room positions in metres but decent at drawing a box around a room on the picture.
+The reader now asks for a `box` per room ([left, top, right, bottom], 0 to 1000 across the image). When a floor
+has two or more boxes, `_place_from_boxes` works out positions from them: the scale is the median of printed size
+divided by box size, each floor starts at 0, 0, and wall edges within 25 cm are snapped onto one line so neighbours
+touch. Rooms without boxes keep the model's own x and z.
+
+In the Check layout tab the room preview is now a canvas: drag a room to move it, drag the square handles to
+resize it, arrow keys nudge. "Trace over your plan" shows the uploaded picture under the rooms (move it, set its
+width, change how see-through it is).
+
+## Rooms tab: photos linked to plan rooms
+
+The Rooms tab holds the photos of each space. Pick which plan room a photo is of when adding it (several at once
+is fine). Photos are stored in the plan's folder and listed in `plan.photos` (`id`, `room`, `url`, `designs`).
+
+- `POST /floorplans/{id}/rooms/{room_id}/photos` adds a photo (free). `DELETE /floorplans/{id}/photos/{photo_id}` removes it.
+- `POST /floorplans/{id}/photos/{photo_id}/design` with `{mode, style, variations}` designs the room. It charges
+  per option and refunds failures, like `/designs`. The prompt carries the plan's room type (from its name or kind)
+  and size, and asks to keep walls, windows, doors and the camera angle. Each option is saved as a normal design
+  (so it appears in Projects) and linked to the photo.
+
+Direction of sync (chosen by the owner): the room design leads. The next step is to read a finished room design and
+place its furniture on the plan as an estimate that can be dragged to correct; that is not built yet.

@@ -52,14 +52,26 @@ from .floorplan import (  # noqa: E402
     build_floorplan_prompt, clean_layout, guess_kind, parse_floorplan, read_floorplan,
 )
 
-from .furnishing import Furnishing, Issue, check_layout, check_room, furnish_room  # noqa: E402
+from .furnishing import Furnishing, Issue, check_layout, check_room, door_openings, door_spots, furnish_from_design, furnish_room  # noqa: E402
 
 from .topdown import StyledRoom, render_topdown, style_room  # noqa: E402
 
-__all__ += ["Furnishing", "Issue", "check_layout", "check_room", "furnish_room",
+__all__ += ["Furnishing", "Issue", "check_layout", "check_room", "door_openings", "door_spots", "furnish_from_design", "furnish_room",
             "StyledRoom", "render_topdown", "style_room"]
 
 __all__ += [
     "FURNITURE_TYPES", "ROOM_KINDS", "Door", "FloorplanError", "Furniture", "Layout", "Room", "Window",
     "build_floorplan_prompt", "clean_layout", "guess_kind", "parse_floorplan", "read_floorplan",
 ]
+
+from .moodboard import palette_from_text, render_moodboard  # noqa: E402
+
+__all__ += ["palette_from_text", "render_moodboard"]
+
+from .eventlayout import ARRANGEMENTS as EVENT_ARRANGEMENTS, EventPlan, plan_event_room  # noqa: E402
+
+__all__ += ["EVENT_ARRANGEMENTS", "EventPlan", "plan_event_room"]
+
+from .extras import EXTRAS, InvalidExtras, list_extras, parse_extras  # noqa: E402
+
+__all__ += ["EXTRAS", "InvalidExtras", "list_extras", "parse_extras"]

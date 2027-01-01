@@ -167,6 +167,8 @@ function Credits() {
             <li>A decor list: {me.costs.items}</li>
             <li>A walkthrough video: {me.costs.walkthrough}</li>
             {"floorplan" in me.costs && <li>Reading a floor plan: {(me.costs as Record<string, number>).floorplan}</li>}
+            {"furnish_room" in me.costs && <li>Furnishing a room: {(me.costs as Record<string, number>).furnish_room}</li>}
+            {"topdown_render" in me.costs && <li>Styled top-down picture: {(me.costs as Record<string, number>).topdown_render}</li>}
             <li>Reveal reels, fabric colour match, quotes and proposals: free</li>
           </ul>
           <p className="field__help">If an AI step fails, its credits are returned automatically. Credits don&apos;t expire.</p>

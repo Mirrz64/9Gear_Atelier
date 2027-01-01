@@ -17,8 +17,15 @@ log = logging.getLogger("atelier.auth")
 
 @dataclass(frozen=True)
 class User:
+    """`id` is whose data this request works on. For a team member that is the studio owner's id, so designs, plans,
+    credits and studio settings are shared. `member_id` is the person's own id (empty when not acting for a team)."""
     id: str
     email: str
+    member_id: str = ""
+
+    @property
+    def own_id(self) -> str:
+        return self.member_id or self.id
 
 
 DEV_USER = User(id="local-dev", email="dev@localhost")

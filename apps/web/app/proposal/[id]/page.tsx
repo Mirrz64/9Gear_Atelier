@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, fileUrl, getProposal, type DecorItem, type Proposal } from "@/lib/api";
+import { ProposalFeedback } from "@/components/ProposalFeedback";
 import { formatMoney } from "@/lib/money";
 
 function groups(items: DecorItem[]): [string, DecorItem[]][] {
@@ -198,6 +199,8 @@ export default function ProposalPage() {
           )
         )}
 
+        <ProposalFeedback designId={id} proposal={p} />
+
         {studio.terms && (
           <section className="proposal__section">
             <h2>Terms</h2>
@@ -210,7 +213,9 @@ export default function ProposalPage() {
             <strong>{studio.business_name}</strong>
             {studio.email && <> &nbsp;|&nbsp; {studio.email}</>}
             {studio.phone && <> &nbsp;|&nbsp; {studio.phone}</>}
+            {studio.website && <> &nbsp;|&nbsp; {studio.website}</>}
           </p>
+          {studio.footer_note && <p className="muted">{studio.footer_note}</p>}
           <p className="proposal__credit">Visuals created with 9Gear Atelier. Final pieces may vary slightly from the images.</p>
         </footer>
       </article>

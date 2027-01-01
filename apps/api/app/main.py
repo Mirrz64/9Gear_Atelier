@@ -9,16 +9,17 @@ import json
 import logging
 import os
 import re
+import shutil
 import time
 import uuid
 from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from atelier_engine import (
@@ -26,14 +27,15 @@ from atelier_engine import (
     InvalidInstruction, InvalidPalette, InvalidRoomType, InvalidVariations, InventoryError,
     ModelRouter, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound,
     InvalidQuote, InvalidStudio, ReelError, check_variations, clean_studio, draft_quote,
-    finalise_quote, clean_instruction, extract_palette, generate_designs, get_style,
+    finalise_quote, clean_instruction, extract_palette, generate_designs, list_extras, parse_extras, InvalidExtras, palette_from_text, render_moodboard, get_style,
     list_groups, list_items, render_reel,
     list_palettes, list_styles, load_image, make_walkthrough, palette_instruction, refine_design,
     validate_request,
 )
 from atelier_engine.colours import colour_name
 
-from app import accounts
+from app import accounts, feedback
+from app.ratelimit import limiter
 from app.auth import User, current_user
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
 from atelier_engine.video import VideoProvider
@@ -75,19 +77,78 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 accounts.init(DATA_DIR / "atelier.db")
 
 
-def signed_in(user: User = Depends(current_user)) -> User:
-    """Every signed-in request: make sure the user exists (new users get starter credits)."""
-    accounts.ensure_user(user.id, user.email)
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def own_signed_in(request: Request, user: User = Depends(current_user)) -> User:
+    """The person themselves, even if they belong to a team: make sure they exist (new users get starter credits).
+
+    Free starter credits are an easy thing to farm with throwaway accounts, so when many new accounts
+    appear from one address in a day, the extras get only a few credits (ATELIER_STARTER_CREDITS_FLAGGED).
+    Shared networks (offices, mobile carriers) hit this too, which is why it reduces rather than refuses."""
+    starter = None
+    if not accounts.user_exists(user.id):
+        wait = limiter.check(f"signup:{_client_ip(request)}", _int_env("ATELIER_SIGNUPS_PER_IP_PER_DAY", 5), 86400)
+        if wait is not None:
+            starter = _int_env("ATELIER_STARTER_CREDITS_FLAGGED", 3)
+            log.warning("Many new accounts from %s today: giving %s starter credits", _client_ip(request), starter)
+    accounts.ensure_user(user.id, user.email, starter=starter)
     return user
 
 
+def signed_in(user: User = Depends(own_signed_in)) -> User:
+    """Every signed-in request that works on studio data. A team member works on their studio owner's designs,
+    plans, credits and settings, so from here on `user.id` is the owner's id and `user.own_id` is their own."""
+    owner = accounts.workspace_of(user.id)
+    return user if owner == user.id else User(id=owner, email=user.email, member_id=user.id)
+
+
 def _charge(user: User, amount: int, reason: str, ref: str | None = None) -> None:
+    """Take credits for paid work. Paid work is also rate limited per person, because it costs real money."""
+    if amount > 0:
+        for window, name, default in ((60, "ATELIER_RATE_AI_PER_MIN", 10), (3600, "ATELIER_RATE_AI_PER_HOUR", 150)):
+            wait = limiter.check(f"ai:{window}:{user.id}", _int_env(name, default), window)
+            if wait is not None:
+                raise HTTPException(
+                    429, "You're going a little fast. Please wait a moment and try again.",
+                    headers={"Retry-After": str(int(wait) + 1)},
+                )
     try:
         accounts.charge(user.id, amount, reason, ref)
     except accounts.InsufficientCredits as exc:
         raise HTTPException(402, str(exc)) from exc
 
 app = FastAPI(title="9Gear Atelier API", version="0.1.0")
+
+_NOT_LIMITED = ("/health", "/files/", "/billing/webhooks/")
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    """Per-address request limit, and safe default headers. Added before CORS so that CORS wraps it:
+    a refused request still carries CORS headers and the web app can show the message."""
+    path = request.url.path
+    if request.method != "OPTIONS" and path != "/" and not path.startswith(_NOT_LIMITED):
+        wait = limiter.check(f"ip:{_client_ip(request)}", _int_env("ATELIER_RATE_IP_PER_MIN", 240), 60)
+        if wait is not None:
+            return JSONResponse(
+                {"detail": "Too many requests. Please slow down and try again shortly."},
+                status_code=429, headers={"Retry-After": str(int(wait) + 1)},
+            )
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.getenv("ATELIER_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")],
@@ -207,13 +268,17 @@ def health():
 
 @app.get("/me")
 def me(user: User = Depends(signed_in)):
-    return {"id": user.id, "email": user.email, "credits": accounts.balance(user.id), "costs": accounts.COSTS}
+    return {"id": user.own_id, "email": user.email, "credits": accounts.balance(user.id), "costs": accounts.COSTS,
+            "team_role": "member" if user.member_id else ("owner" if accounts.team_of(user.id)["members"] else "none")}
 
 
 @app.get("/designs")
 def my_designs(user: User = Depends(signed_in), before: float | None = None):
     """The signed-in user's designs, newest first (60 at a time; pass `before` for more)."""
-    return {"designs": accounts.list_designs(user.id, before=before)}
+    designs = accounts.list_designs(user.id, before=before)
+    for d in designs:
+        d["client"] = feedback.summary(STORAGE_DIR / d["id"])
+    return {"designs": designs}
 
 
 @app.get("/styles")
@@ -226,6 +291,15 @@ def styles():
             for s in list_styles(mode)
             if s.group == group
         ]
+        for mode in MODES
+    }
+
+
+@app.get("/extras")
+def extras_list():
+    """Lighting and drapery add-ons, per mode, grouped for display."""
+    return {
+        mode: [{"key": e.key, "label": e.label, "group": e.group} for e in list_extras(mode)]
         for mode in MODES
     }
 
@@ -264,6 +338,7 @@ async def create_design(
     variations: int = Form(2, description=f"Number of different options, 1 to {MAX_VARIATIONS}"),
     palette: str = Form("auto", description="auto, custom, or a palette key from GET /palettes"),
     colours: str = Form("", description="For a custom palette: up to 3 hex codes, e.g. #1F2A44,#C8A55A"),
+    extras: str = Form("", description="Comma-separated lighting and drapery add-ons from GET /extras"),
     router: ModelRouter = Depends(get_router),
     user: User = Depends(signed_in),
 ):
@@ -272,7 +347,8 @@ async def create_design(
         room = validate_request(mode, style, room)
         check_variations(variations)
         palette_instruction(palette, colours)
-    except (StyleNotFound, InvalidRoomType, InvalidVariations, InvalidPalette) as exc:
+        parse_extras(extras, mode)
+    except (StyleNotFound, InvalidRoomType, InvalidVariations, InvalidPalette, InvalidExtras) as exc:
         raise HTTPException(422, str(exc)) from exc
 
     data = await image.read(MAX_UPLOAD_BYTES + 1)
@@ -290,7 +366,7 @@ async def create_design(
     try:
         # options are generated in parallel; model calls block, so run them off the event loop
         batch = await run_in_threadpool(
-            generate_designs, data, mode, style, room, router, variations, palette, colours
+            generate_designs, data, mode, style, room, router, variations, palette, colours, "", extras
         )
     except AllProvidersFailed as exc:
         accounts.credit(user.id, cost, "refund", batch_id)
@@ -356,7 +432,7 @@ async def design_items(
     cost = accounts.COSTS["items"]
     _charge(user, cost, "items", design_id)
     try:
-        inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst)
+        inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst, [p.name for p in _studio(user.id).price_list])
     except Exception as exc:
         accounts.credit(user.id, cost, "refund", design_id)
         if isinstance(exc, (ProviderError, InventoryError)):
@@ -509,7 +585,22 @@ def proposal(design_id: str):
     except StyleNotFound:
         style_name = record["style"].replace("_", " ")
     walk = _read_status(design_id)
+    options, chosen = [], None
+    for sibling in accounts.batch_designs(record.get("batch_id") or "", owner_id):
+        try:
+            other = _load_record(sibling["id"])
+        except HTTPException:
+            continue
+        options.append({"id": other["id"], "variant": other.get("variant"), "image_url": other["image_url"]})
+        approval = feedback.load(STORAGE_DIR / other["id"])["approval"]
+        if approval and chosen is None:
+            chosen = {"id": other["id"], "variant": other.get("variant"), "by": approval["name"]}
+    if len(options) < 2:
+        options = []
     return {
+        "options": options,
+        "chosen": chosen,
+        "feedback": feedback.load(folder),
         "studio": _studio_body(owner_id),
         "design": record,
         "style_name": style_name[0].upper() + style_name[1:],
@@ -519,6 +610,124 @@ def proposal(design_id: str):
         "walkthrough_url": walk.get("video_url") if walk.get("status") == "done" else None,
         "reel_url": f"/files/{design_id}/reel.mp4" if (folder / "reel.mp4").exists() else None,
     }
+
+
+def _public_feedback_limit(request: Request, design_id: str) -> None:
+    """Anyone with the link can write here, so keep one address from flooding a proposal."""
+    wait = limiter.check(f"feedback:{_client_ip(request)}:{design_id}", _int_env("ATELIER_FEEDBACK_PER_HOUR", 20), 3600)
+    if wait is not None:
+        raise HTTPException(429, "You've sent a lot of messages. Please try again a little later.", headers={"Retry-After": str(int(wait) + 1)})
+
+
+@app.post("/designs/{design_id}/comments", status_code=201)
+def client_comment(design_id: str, request: Request, data: dict = Body(...)):
+    """A client's comment on a proposal. Public, like the proposal itself."""
+    _load_record(design_id)
+    _public_feedback_limit(request, design_id)
+    try:
+        comment = feedback.add_comment(STORAGE_DIR / design_id, "client", data.get("name"), data.get("text"))
+    except feedback.FeedbackError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"comment": comment, "feedback": feedback.load(STORAGE_DIR / design_id)}
+
+
+@app.post("/designs/{design_id}/approve")
+def client_approve(design_id: str, request: Request, data: dict = Body(...)):
+    """A client approves this design (the option they chose). Public, like the proposal itself."""
+    record = _load_record(design_id)
+    _public_feedback_limit(request, design_id)
+    for sibling in accounts.batch_designs(record.get("batch_id") or "", record.get("owner_id", "")):
+        if sibling["id"] != design_id and feedback.load(STORAGE_DIR / sibling["id"])["approval"]:
+            raise HTTPException(409, "Another option from this set has already been approved. Ask the designer to reopen it.")
+    try:
+        approval = feedback.approve(STORAGE_DIR / design_id, data.get("name"), data.get("note"))
+    except feedback.FeedbackError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"approval": approval, "feedback": feedback.load(STORAGE_DIR / design_id)}
+
+
+@app.get("/designs/{design_id}/feedback")
+def my_feedback(design_id: str, user: User = Depends(signed_in)):
+    """The designer's view of what the client said. Opening it marks the comments as read."""
+    _load_owned(design_id, user)
+    folder = STORAGE_DIR / design_id
+    body = feedback.load(folder)
+    feedback.mark_seen(folder)
+    return body
+
+
+@app.post("/designs/{design_id}/feedback/reply", status_code=201)
+def reply_to_client(design_id: str, data: dict = Body(...), user: User = Depends(signed_in)):
+    _load_owned(design_id, user)
+    try:
+        feedback.add_comment(STORAGE_DIR / design_id, "designer", "", data.get("text"))
+    except feedback.FeedbackError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return feedback.load(STORAGE_DIR / design_id)
+
+
+@app.post("/designs/{design_id}/feedback/reopen")
+def reopen_approval(design_id: str, user: User = Depends(signed_in)):
+    """Take an approval back, so the client can choose again."""
+    _load_owned(design_id, user)
+    feedback.reopen(STORAGE_DIR / design_id)
+    return feedback.load(STORAGE_DIR / design_id)
+
+
+@app.get("/designs/{design_id}/versions")
+def design_versions(design_id: str, user: User = Depends(signed_in)):
+    """Every version made from the same photo (the options and each change to them), oldest first, so the
+    designer can compare them or go back to an earlier one. Going back just means opening it and carrying on."""
+    record = _load_owned(design_id, user)
+    ids = [row["id"] for row in accounts.batch_all(record.get("batch_id") or "", user.id)]
+    cursor, steps = record, 0
+    while cursor.get("parent_id") and steps < 50:  # designs made before batches were recorded: follow the chain up
+        steps += 1
+        ids.append(cursor["parent_id"])
+        try:
+            cursor = _load_owned(cursor["parent_id"], user)
+        except HTTPException:
+            break
+    versions = []
+    for version_id in dict.fromkeys([*ids, design_id]):
+        try:
+            item = _load_owned(version_id, user)
+        except HTTPException:
+            continue
+        item.pop("prompt", None)
+        item.pop("owner_id", None)
+        versions.append(item)
+    versions.sort(key=lambda v: v.get("created_at", 0))
+    return {"versions": versions}
+
+
+@app.get("/designs/{design_id}/moodboard")
+async def moodboard(design_id: str, user: User = Depends(signed_in)):
+    """A one-page PDF mood board: the design, its colours and its key pieces. Made locally, so it's free."""
+    record = _load_owned(design_id, user)
+    picture = load_image((STORAGE_DIR / design_id / "design.png").read_bytes(), max_side=2048)
+    try:
+        style_name = get_style(record["mode"], record["style"]).name
+    except StyleNotFound:
+        style_name = record["style"].replace("_", " ")
+    title = f"{style_name} {record['room']}" if record["mode"] == "interior" else style_name
+    items_path = STORAGE_DIR / design_id / "items.json"
+    items = []
+    if items_path.exists():
+        for it in json.loads(items_path.read_text(encoding="utf-8")).get("items", []):
+            qty = int(it.get("quantity") or 1)
+            items.append(f"{it.get('name', '')}" + (f" x{qty}" if qty > 1 else ""))
+    studio = _studio(user.id)
+    logo_path = _studio_dir(user.id) / "logo.png"
+    logo = load_image(logo_path.read_bytes(), max_side=600) if logo_path.exists() else None
+    palette = record.get("palette", "")
+    pdf = await run_in_threadpool(
+        render_moodboard, picture, title[:1].upper() + title[1:], "" if palette == "Auto colours" else palette.split(":")[0][:60],
+        palette_from_text(palette, colour_name), items, studio.business_name, studio.brand_colour, logo,
+        " | ".join(x for x in (studio.website, studio.email, studio.phone, studio.footer_note) if x),
+    )
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="moodboard-{design_id[:8]}.pdf"'})
 
 
 # ---------- before/after reveal reels ----------
@@ -665,4 +874,185 @@ app.include_router(_billing_router(signed_in=signed_in))
 if os.getenv("ATELIER_FEATURE_FLOORPLANS", "off").strip().lower() == "on":
     from app.floorplans import build_router as _floorplans_router  # noqa: E402
 
-    app.include_router(_floorplans_router(signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR))
+    app.include_router(
+        _floorplans_router(
+            signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR, router_dependency=get_router,
+            save_design=lambda result, user, batch_id: _save(result, user, batch_id=batch_id),
+            studio_for=_studio,
+        )
+    )
+
+
+# ---------- your own data: download it, or delete your account ----------
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _my_folders(user_id: str) -> tuple[list[tuple[Path, dict]], list[tuple[Path, dict]]]:
+    """The design folders and floor plan folders this person owns, each with its record."""
+    designs, plans = [], []
+    for child in STORAGE_DIR.iterdir():
+        if child.is_dir() and DESIGN_ID.match(child.name):
+            record = _read_json(child / "design.json")
+            if record and record.get("owner_id") == user_id:
+                designs.append((child, record))
+    plans_root = STORAGE_DIR / "floorplans"
+    if plans_root.is_dir():
+        for child in plans_root.iterdir():
+            record = child.is_dir() and _read_json(child / "plan.json")
+            if record and record.get("owner_id") == user_id:
+                plans.append((child, record))
+    return designs, plans
+
+
+def _studio_folder(owner_id: str) -> Path:
+    return STUDIOS_DIR / (re.sub(r"[^A-Za-z0-9_-]", "", owner_id)[:64] or "unknown")
+
+
+@app.get("/me/export")
+def export_my_data(user: User = Depends(own_signed_in)):
+    """Everything we hold about you, as one JSON file: account, credit history, orders, designs with their
+    quotes, floor plans and studio settings. Images are listed by link and stay available while the account exists."""
+    designs, plans = _my_folders(user.id)
+    body = accounts.export_user(user.id)
+    body["exported_at"] = time.time()
+    body["design_records"] = [
+        {**{k: v for k, v in record.items() if k not in ("owner_id", "prompt")}, "quote": _read_json(folder / "quote.json")}
+        for folder, record in designs
+    ]
+    body["floor_plans"] = [
+        {**{k: v for k, v in record.items() if k != "owner_id"}, "image_url": f"/files/floorplans/{folder.name}/plan.png"}
+        for folder, record in plans
+    ]
+    studio = _read_json(_studio_folder(user.id) / "studio.json")
+    body["studio"] = studio
+    return JSONResponse(body, headers={"Content-Disposition": 'attachment; filename="9gear-atelier-my-data.json"'})
+
+
+def _remove_sign_in(user_id: str) -> bool:
+    """Delete the person's sign-in from Supabase, if this server has the admin key for it."""
+    url, key = os.getenv("SUPABASE_URL", "").rstrip("/"), os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not url or not key or not re.fullmatch(r"[0-9A-Fa-f-]{36}", user_id):
+        return False
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(
+        f"{url}/auth/v1/admin/users/{user_id}", method="DELETE", headers={"apikey": key, "Authorization": f"Bearer {key}"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10):
+            return True
+    except (urllib.error.URLError, OSError) as exc:
+        log.warning("Could not remove sign-in for a deleted account: %s", exc)
+        return False
+
+
+@app.delete("/me")
+def delete_my_account(data: dict = Body(default_factory=dict), user: User = Depends(own_signed_in)):
+    """Delete this account's designs, floor plans, photos, studio settings and email. Payment records are kept
+    (without the email) because they have to be. Send {"confirm": "DELETE"}."""
+    if str(data.get("confirm") or "").strip().upper() != "DELETE":
+        raise HTTPException(422, 'To delete your account, confirm by sending {"confirm": "DELETE"}.')
+    designs, plans = _my_folders(user.id)
+    for folder, _ in designs + plans:
+        shutil.rmtree(folder, ignore_errors=True)
+    shutil.rmtree(_studio_folder(user.id), ignore_errors=True)
+    accounts.erase_user(user.id)
+    log.info("Deleted account %s: %d designs, %d floor plans", user.id, len(designs), len(plans))
+    return {
+        "deleted": True,
+        "designs_removed": len(designs),
+        "floor_plans_removed": len(plans),
+        "sign_in_removed": _remove_sign_in(user.id),
+        "note": "Payment records are kept for accounting, without your email address.",
+    }
+
+
+# ---------- teams ----------
+
+
+def _team_body(person: User) -> dict:
+    """What the Team section on the Account page shows, from the point of view of this person."""
+    if person.member_id:
+        owner = accounts.find_user(person.id)
+        return {"role": "member", "owner_email": (owner or {}).get("email", ""), "members": [], "invites": [], "max": accounts.TEAM_MAX}
+    team = accounts.team_of(person.id)
+    return {"role": "owner" if team["members"] else "none", "owner_email": "", **team}
+
+
+@app.get("/team")
+def my_team(user: User = Depends(signed_in)):
+    return _team_body(user)
+
+
+@app.post("/team/invites", status_code=201)
+def invite_to_team(user: User = Depends(signed_in)):
+    """A code to give a colleague. They enter it on their Account page to join this studio. Valid for 7 days."""
+    if user.member_id:
+        raise HTTPException(403, "Only the studio owner can invite people.")
+    try:
+        code = accounts.create_invite(user.id)
+    except accounts.TeamError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"code": code, **_team_body(user)}
+
+
+@app.delete("/team/invites/{code}")
+def cancel_invite(code: str, user: User = Depends(signed_in)):
+    if user.member_id:
+        raise HTTPException(403, "Only the studio owner can cancel invites.")
+    accounts.revoke_invite(user.id, code)
+    return _team_body(user)
+
+
+@app.post("/team/join")
+def join_team(data: dict = Body(...), person: User = Depends(own_signed_in)):
+    """Join a studio with an invite code. You then work on that studio's designs, plans and credits."""
+    try:
+        accounts.redeem_invite(str(data.get("code") or ""), person.id)
+    except accounts.TeamError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return _team_body(signed_in(person))
+
+
+@app.delete("/team/members/{member_id}")
+def remove_team_member(member_id: str, user: User = Depends(signed_in)):
+    if user.member_id:
+        raise HTTPException(403, "Only the studio owner can remove people.")
+    if not accounts.remove_member(user.id, member_id):
+        raise HTTPException(404, "That person isn't on your team.")
+    return _team_body(user)
+
+
+@app.post("/team/leave")
+def leave_team(person: User = Depends(own_signed_in)):
+    """Leave the studio you joined. You go back to your own designs and credits."""
+    owner = accounts.workspace_of(person.id)
+    if owner == person.id:
+        raise HTTPException(409, "You're not a member of another studio's team.")
+    accounts.remove_member(owner, person.id)
+    return _team_body(person)
+
+
+# ---------- referrals ----------
+
+
+@app.get("/referral")
+def referral(user: User = Depends(signed_in)):
+    return accounts.referral_status(user.id)
+
+
+@app.post("/referral/redeem")
+def redeem_referral(data: dict = Body(...), user: User = Depends(signed_in)):
+    """Enter a friend's code. When you first buy credits, you both get a bonus."""
+    try:
+        accounts.redeem_referral(str(data.get("code") or ""), user.id)
+    except accounts.ReferralError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return accounts.referral_status(user.id)

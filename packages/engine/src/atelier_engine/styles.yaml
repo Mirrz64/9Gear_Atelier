@@ -119,13 +119,85 @@ modes:
         name: Maximalist
         group: Bold and glamorous
         details: Bold colours and patterns layered together, gallery walls, collected objects, statement wallpaper, mixed eras with confidence.
+      transitional:
+        name: Transitional
+        group: Classic and traditional
+        details: "A blend of traditional and contemporary: curved-arm sofas, a calm neutral palette, subtle pattern, mixed wood and metal finishes and understated elegant lighting."
+      shabby_chic:
+        name: Shabby Chic
+        group: Classic and traditional
+        details: Distressed painted furniture in soft whites and pastels, floral fabrics, vintage mirrors, crystal accents and a relaxed romantic feel.
+      hamptons:
+        name: Hamptons
+        group: Natural and relaxed
+        details: Crisp white with soft navy, panelled walls, linen slipcovered seating, rattan and woven textures, bright airy light.
+      wabi_sabi:
+        name: Wabi-sabi
+        group: Natural and relaxed
+        details: Imperfect handmade objects, limewash walls, raw timber, linen, muted earthy tones, low furniture and a quiet calm feel.
+      tropical:
+        name: Tropical Resort
+        group: Natural and relaxed
+        details: Rattan and bamboo furniture, large leafy plants, palm prints, fresh green and white with warm wood, airy curtains and a ceiling fan.
+      rustic_lodge:
+        name: Rustic Lodge
+        group: Natural and relaxed
+        details: Exposed timber beams, a stone or brick feature wall, leather seating, wool throws and warm lamp lighting.
+      family_friendly:
+        name: Family Friendly
+        group: Natural and relaxed
+        details: Durable washable fabrics, rounded edges, a soft rug, storage for toys and books, warm neutral colours and easy-care finishes.
+      urban_loft:
+        name: Urban Loft
+        group: Modern and minimal
+        details: Open and airy, concrete and steel details, leather seating, oversized art, dark metal framed windows and warm filament lighting.
+      small_space:
+        name: Small Space Smart
+        group: Modern and minimal
+        details: Multi-functional furniture, built-in storage, light colours, mirrors to add depth, vertical shelving and uncluttered surfaces.
+      eclectic:
+        name: Eclectic
+        group: Bold and glamorous
+        details: Mixed eras and textures, curated collected pieces, artwork and plants, with one unifying palette so it feels cohesive.
+      parisian_chic:
+        name: Parisian Chic
+        group: Bold and glamorous
+        details: Ornate wall mouldings, herringbone flooring, gilded mirrors, velvet seating, soft neutral walls and a statement chandelier.
+      hotel_suite:
+        name: Luxury Hotel Suite
+        group: Bold and glamorous
+        details: Upholstered headboard wall, layered bedding, matching bedside lamps, a plush armchair and bench, tonal palette and warm layered lighting.
+      west_african_heritage:
+        name: West African Heritage
+        group: Global and cultural
+        details: Handwoven aso-oke and adire textiles, carved wooden stools and furniture, brass and beaded accents, bold geometric patterns, warm earth tones and indoor plants.
+      swahili_coastal:
+        name: Swahili Coastal
+        group: Global and cultural
+        details: Whitewashed walls, carved wooden daybeds and doors, arched niches, brass lanterns, kanga-inspired textiles and cool tiled floors.
+      arabian_majlis:
+        name: Majlis-inspired
+        group: Global and cultural
+        details: Low seating with plenty of cushions, rich rugs, ornate lanterns, arches, jewel tones with gold and layered drapery.
+      indian_heritage:
+        name: Indian Heritage
+        group: Global and cultural
+        details: Carved timber furniture, jewel-coloured silks, brass accents, embroidered cushions, patterned rugs and jali screens.
+      budget_refresh:
+        name: Budget Refresh
+        group: Updates
+        details: Keep the layout and large furniture. Refresh only with paint, textiles, lighting, plants and affordable accessories.
+      home_staging:
+        name: Staging for Sale or Rent
+        group: Updates
+        details: Neutral and decluttered, depersonalised, fresh white bedding, a soft neutral palette, plants and warm lighting so the space appeals to most buyers or tenants.
       light_remodel:
         name: Light Remodel
         group: Updates
         details: Keep the current furniture layout and main pieces. Refresh only the paint colour, cushions, curtains, lighting and accessories.
 
   event:
-    groups: [Weddings and engagements, Celebrations, Corporate, Seasonal and themed]
+    groups: [Weddings and engagements, Celebrations, Corporate, Worship and community, Seasonal and themed]
     template: |
       Decorate this venue for a {style_name}. {style_details}
       {colour_line}
@@ -198,6 +270,118 @@ modes:
         name: Christmas party
         group: Seasonal and themed
         details: Christmas trees, garlands, warm fairy lights, red, green and gold accents, festive table settings.
+      church_wedding:
+        name: church wedding ceremony
+        group: Weddings and engagements
+        details: Aisle flowers and pew-end arrangements, a white aisle runner, altar florals, soft draping, candles and a calm bright palette. Keep the pews, altar and church features as they are.
+      igbo_traditional_wedding:
+        name: Igbo traditional wedding
+        group: Weddings and engagements
+        details: Red, black and gold with coral-bead accents, a decorated stage with ornate chairs for the couple, fabric draping, a wine-carrying table and generous floral arrangements.
+      yoruba_traditional_wedding:
+        name: Yoruba traditional wedding
+        group: Weddings and engagements
+        details: Aso-oke fabrics in the families' matching colours, a decorated stage with ornate chairs for the couple, fabric draping, gift trays and bright florals.
+      boho_wedding:
+        name: bohemian wedding
+        group: Weddings and engagements
+        details: Pampas grass and dried florals, macrame, a terracotta and cream palette, low lounge seating, hanging greenery and warm string lights.
+      ballroom_wedding:
+        name: luxury ballroom wedding
+        group: Weddings and engagements
+        details: Crystal chandeliers, tall candelabra centrepieces, ivory and champagne linens, mirrored tables, floral chandeliers and a lit dance floor.
+      engagement_party:
+        name: engagement party
+        group: Weddings and engagements
+        details: A floral arch, a photo wall, cocktail tables, a welcome sign and soft warm lighting for a relaxed elegant party.
+      anniversary_dinner:
+        name: wedding anniversary dinner
+        group: Celebrations
+        details: Candlelit tables, romantic floral centrepieces, a photo display of the years, elegant linens and soft warm lighting.
+      milestone_birthday:
+        name: milestone birthday gala
+        group: Celebrations
+        details: A coordinated two-colour palette, balloon and floral installation, a number backdrop, a dessert table and lounge seating.
+      retirement_party:
+        name: retirement celebration
+        group: Celebrations
+        details: A warm welcome table, photo timeline display, a decorated speech area, tasteful balloons and a dessert table.
+      graduation_party:
+        name: graduation party
+        group: Celebrations
+        details: School-colour balloons, a photo backdrop with a graduation cap motif, a dessert table, a banner and a reserved table for the graduate.
+      bridal_shower:
+        name: bridal shower
+        group: Celebrations
+        details: Soft florals, a balloon garland, a dessert and drinks table, a welcome sign and comfortable lounge seating.
+      awards_night:
+        name: awards night
+        group: Corporate
+        details: A grand stage with a branded backdrop, spotlights, round tables with elegant linens, an entrance red carpet and a photo wall.
+      charity_gala:
+        name: charity gala dinner
+        group: Corporate
+        details: Black tie styling, a deep navy and gold palette, tall centrepieces, a stage with a screen, an auction display area and dramatic lighting.
+      workshop_training:
+        name: workshop or training session
+        group: Corporate
+        details: Cabaret or classroom table groups, flipcharts, a presenter area with screen, a clean registration desk and bright even lighting.
+      fashion_show:
+        name: fashion show
+        group: Corporate
+        details: A runway with a backdrop, rows of seating on both sides, spotlights and a branded entrance.
+      trade_exhibition:
+        name: trade exhibition
+        group: Corporate
+        details: Branded booths with neat backdrops, aisle signage, product display tables, a registration area and bright even lighting.
+      church_hall_service:
+        name: church service in a hall
+        group: Worship and community
+        details: A raised platform with a lectern, a clean backdrop, evenly spaced rows of chairs with a centre aisle, floral arrangements and warm lighting.
+      church_thanksgiving:
+        name: church thanksgiving reception
+        group: Worship and community
+        details: White and gold draping, floral arrangements, a decorated cake table, round tables with neat linens and a small stage.
+      harvest_thanksgiving:
+        name: harvest thanksgiving festival
+        group: Worship and community
+        details: Baskets of fruit and produce, leafy garlands, warm orange, green and gold accents, decorated tables and an altar display.
+      carol_service:
+        name: Christmas carol service
+        group: Worship and community
+        details: Candles, wreaths, a tall Christmas tree, poinsettias, warm golden lighting and simple garlands along the aisle.
+      easter_service:
+        name: Easter service
+        group: Worship and community
+        details: White lilies, spring flowers in pastel colours, a simple cross display, soft draping and bright fresh light.
+      youth_conference:
+        name: youth conference
+        group: Worship and community
+        details: A large stage with an LED screen, energetic stage lighting, banners, lounge seating areas and a lively registration area.
+      celebration_of_life:
+        name: celebration of life reception
+        group: Worship and community
+        details: A calm respectful setting with soft neutral draping, white flowers, candles, a photo display table, a guest book table and simple seating.
+      community_fundraiser:
+        name: community fundraising dinner
+        group: Worship and community
+        details: Round tables with simple linens, a raised table for speakers, a banner, a donations or auction table and warm welcoming lighting.
+      eid_celebration:
+        name: Eid celebration
+        group: Seasonal and themed
+        details: Crescent and lantern motifs, gold and emerald accents, rich drapery, floral centrepieces and a welcoming family seating layout.
+      iftar_dinner:
+        name: Ramadan iftar dinner
+        group: Seasonal and themed
+        details: Long shared tables with dates and lantern centrepieces, warm golden lighting, soft draping and a welcoming buffet area.
+      new_year_party:
+        name: New Year's Eve party
+        group: Seasonal and themed
+        details: Black, gold and silver, balloon arches, a countdown clock backdrop, sparkling table settings and a lit dance floor.
+      valentines_dinner:
+        name: Valentine's dinner
+        group: Seasonal and themed
+        details: Red and blush roses, candlelit tables for two, heart-shaped accents, soft draping and romantic lighting.
 
 # Used when a user asks for one specific change to a design they already have.
 refine:

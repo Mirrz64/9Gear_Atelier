@@ -65,3 +65,27 @@ def test_bad_instructions_rejected(bad):
     from atelier_engine import InvalidInstruction, build_refine_prompt
     with pytest.raises(InvalidInstruction):
         build_refine_prompt(bad, "interior", "bedroom")
+
+
+def test_every_style_belongs_to_a_listed_group_and_has_text():
+    from atelier_engine.styles import list_groups
+
+    for mode in ("interior", "event"):
+        groups = list_groups(mode)
+        styles = list_styles(mode)
+        assert len({s.key for s in styles}) == len(styles)
+        for s in styles:
+            assert s.group in groups, s.key
+            assert s.name.strip() and len(s.details) > 30, s.key
+
+
+def test_every_palette_has_three_valid_colours_and_a_unique_key():
+    import re
+
+    from atelier_engine import list_palettes
+
+    palettes = list_palettes()
+    assert len({p.key for p in palettes}) == len(palettes)
+    for p in palettes:
+        assert len(p.colours) == 3, p.key
+        assert all(re.fullmatch(r"#[0-9A-Fa-f]{6}", h) for _, h in p.colours), p.key

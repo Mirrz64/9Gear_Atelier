@@ -2,7 +2,9 @@ import json
 
 import pytest
 
-from atelier_engine import FloorplanError, clean_layout, check_room, furnish_room
+from PIL import Image
+
+from atelier_engine import FloorplanError, clean_layout, check_room, furnish_from_design, furnish_room
 from atelier_engine.furnishing import build_furnish_prompt, door_spots, room_sketch
 
 
@@ -143,3 +145,87 @@ def test_unreadable_answers_raise_and_unknown_rooms_are_rejected():
         furnish_room(layout(), "bed", "Modern", FakeAnalyst("nope", "nope", "nope"))
     with pytest.raises(FloorplanError):
         furnish_room(layout(), "ghost", "Modern", FakeAnalyst())
+
+
+# ---------- bed placement (the floating bed, tables at the foot, wardrobe beside the bed) ----------
+
+from atelier_engine.furnishing import tidy_room  # noqa: E402
+
+
+def room_of(lay):
+    return [f for f in lay.furniture if f.room == "bed"]
+
+
+def test_bed_head_must_touch_a_wall():
+    floating = [{"type": "bed", "x": 1.0, "z": 0.6, "w": 1.6, "d": 2.0, "rotation": 0}]
+    assert "bed_head" in kinds(layout(floating))
+
+
+def test_bedside_table_at_the_foot_is_flagged():
+    foot = [{"type": "bed", "x": 1.2, "z": 0.0, "w": 1.6, "d": 2.0, "rotation": 0},
+            {"type": "bedside_table", "x": 0.7, "z": 2.5, "w": 0.4, "d": 0.4}]
+    assert "bedside" in kinds(layout(foot))
+
+
+def test_wardrobe_squeezing_one_side_of_the_bed_is_flagged():
+    squeezed = [{"type": "bed", "x": 1.2, "z": 0.0, "w": 1.6, "d": 2.0, "rotation": 0},
+                {"type": "wardrobe", "x": 2.9, "z": 0.0, "w": 0.6, "d": 1.5, "rotation": 90}]
+    assert "bed_access" in kinds(layout(squeezed))
+
+
+def test_tidy_slides_the_bed_to_its_wall_and_puts_tables_beside_the_head():
+    lay = layout([{"type": "bed", "x": 1.2, "z": 0.6, "w": 1.6, "d": 2.0, "rotation": 0},
+                  {"type": "bedside_table", "x": 0.7, "z": 2.5, "w": 0.4, "d": 0.4},
+                  {"type": "bedside_table", "x": 2.9, "z": 2.5, "w": 0.4, "d": 0.4}])
+    fixed = tidy_room(lay, "bed")
+    bed = next(f for f in room_of(fixed) if f.type == "bed")
+    assert bed.z == 0.0 and bed.rotation == 0
+    tables = [f for f in room_of(fixed) if f.type == "bedside_table"]
+    assert all(t.z == 0.0 for t in tables)
+    assert sorted(round(t.x, 2) for t in tables) == [0.78, 2.82]
+    assert check_room(fixed, "bed") == []
+
+
+def test_tidy_turns_a_bed_to_the_nearest_wall_when_its_own_head_is_far_away():
+    lay = layout([{"type": "bed", "x": 1.9, "z": 0.7, "w": 2.0, "d": 1.6, "rotation": 270}])
+    bed = next(f for f in tidy_room(lay, "bed").furniture if f.type == "bed")
+    assert bed.rotation == 90 and bed.x == 2.0 and (bed.w, bed.d) == (2.0, 1.6)
+
+
+def test_tidy_leaves_other_rooms_and_bedless_rooms_alone():
+    lay = layout([{"type": "wardrobe", "x": 2.9, "z": 0.0, "w": 0.6, "d": 1.0}])
+    assert tidy_room(lay, "bed") is lay
+
+
+def test_prompt_explains_where_beds_and_bedside_tables_go():
+    prompt = build_furnish_prompt(layout(), "bed", "Modern")
+    assert "BOTH long sides" in prompt and "Never put them at the foot" in prompt
+
+
+def test_furnish_from_design_sends_the_design_picture_and_replaces_the_rooms_furniture():
+    start = layout(furniture=[{"type": "sofa", "x": 0.2, "z": 2.0, "w": 2.0, "d": 0.8}])
+    analyst = FakeAnalyst(json.dumps({"furniture": GOOD}))
+    picture = Image.new("RGB", (640, 480), "white")
+    result = furnish_from_design(start, "bed", picture, analyst)
+    assert analyst.sizes == [(640, 480)]                       # the design picture, not the drawing
+    assert "finished design" in analyst.prompts[0] and "estimates" in analyst.prompts[0]
+    assert result.issues == [] and len(result.layout.furniture) == 3
+    assert not any(f.type == "sofa" for f in result.layout.furniture)
+
+
+def test_furnish_from_design_repairs_like_a_normal_suggestion():
+    bad = GOOD + [{"type": "wardrobe", "x": 2.6, "z": 0.2, "w": 1.5, "d": 0.6}]
+    analyst = FakeAnalyst(json.dumps({"furniture": bad}), json.dumps({"furniture": GOOD}))
+    result = furnish_from_design(layout(), "bed", Image.new("RGB", (64, 64)), analyst)
+    assert result.attempts == 2 and result.issues == []
+    assert "overlaps" in analyst.prompts[1] and "finished design" in analyst.prompts[1]
+
+
+def test_door_openings_report_the_index_of_each_door_from_both_sides():
+    from atelier_engine.furnishing import door_openings
+
+    lay = layout(doors=[{"a": "hall", "b": "outside"}, {"a": "bed", "b": "hall"}])
+    bed = next(r for r in lay.rooms if r.id == "bed")
+    hall = next(r for r in lay.rooms if r.id == "hall")
+    assert [i for i, *_ in door_openings(lay, bed)] == [1]
+    assert sorted(i for i, *_ in door_openings(lay, hall)) == [0, 1]

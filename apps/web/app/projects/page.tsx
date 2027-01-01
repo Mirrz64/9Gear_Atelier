@@ -52,6 +52,14 @@ function Projects() {
                 <span className="project__meta">
                   {d.kind === "refine" && d.instruction ? `Changed: ${d.instruction}` : d.palette}
                 </span>
+                {d.client && (d.client.approved || d.client.comments > 0) && (
+                  <span className="project__meta">
+                    {d.client.approved ? "Approved by client" : ""}
+                    {d.client.approved && d.client.unread > 0 ? " · " : ""}
+                    {d.client.unread > 0 ? `${d.client.unread} new comment${d.client.unread === 1 ? "" : "s"}` : ""}
+                    {!d.client.approved && d.client.unread === 0 ? `${d.client.comments} comment${d.client.comments === 1 ? "" : "s"}` : ""}
+                  </span>
+                )}
                 <span className="project__meta">
                   {new Date(d.created_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
                 </span>

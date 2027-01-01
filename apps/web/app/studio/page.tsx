@@ -126,6 +126,8 @@ function StudioSettings() {
             <div className="field-pair">
               <Field label="Email" value={studio.email} onChange={(v) => set("email", v)} type="email" />
               <Field label="Phone" value={studio.phone} onChange={(v) => set("phone", v)} type="tel" />
+              <Field label="Website" value={studio.website ?? ""} onChange={(v) => set("website", v)} />
+              <Field label="Footer note (shown on proposals, reveal pages and mood boards)" value={studio.footer_note ?? ""} onChange={(v) => set("footer_note", v)} />
             </div>
             <div className="field">
               <label htmlFor="brand" className="field__label">
@@ -187,7 +189,7 @@ function StudioSettings() {
             <h2 className="group__title">Price list</h2>
             <p className="field__help">
               Your hire or supply prices. Quotes match decor items to these automatically, so &quot;Gold chiavari chair&quot;
-              picks up your &quot;Chiavari chair&quot; price.
+              picks up your &quot;Chiavari chair&quot; price. Add a supplier to build a shopping list, and the decor list will use your item names.
             </p>
             <div className="price-table" role="table" aria-label="Price list">
               {studio.price_list.map((item, i) => (
@@ -198,6 +200,13 @@ function StudioSettings() {
                     value={item.name}
                     placeholder="Chiavari chair"
                     onChange={(e) => setItem(i, { name: e.target.value })}
+                  />
+                  <input
+                    className="field__input"
+                    aria-label="Supplier"
+                    value={item.supplier ?? ""}
+                    placeholder="Supplier (optional)"
+                    onChange={(e) => setItem(i, { supplier: e.target.value })}
                   />
                   <select
                     className="field__input"
@@ -231,7 +240,7 @@ function StudioSettings() {
             <button
               type="button"
               className="custom__add"
-              onClick={() => set("price_list", [...studio.price_list, { name: "", unit: "each", price: 0 }])}
+              onClick={() => set("price_list", [...studio.price_list, { name: "", unit: "each", price: 0, supplier: "" }])}
             >
               Add item
             </button>

@@ -72,6 +72,7 @@ export type Me = {
   id: string;
   email: string;
   credits: number;
+  team_role?: "none" | "owner" | "member";
   costs: { design_option: number; refine: number; items: number; walkthrough: number };
 };
 
@@ -114,6 +115,86 @@ async function errorFrom(res: Response): Promise<ApiError> {
   return new ApiError(`Request failed with status ${res.status}.`, res.status);
 }
 
+/** Download everything we hold about the signed-in person as one JSON file. */
+export async function downloadMyData(): Promise<void> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/me/export`);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "9gear-atelier-my-data.json";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** Download a one-page PDF mood board for a design. Free. */
+export async function downloadMoodboard(designId: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/designs/${designId}/moodboard`);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `mood-board-${designId.slice(0, 8)}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export type Team = {
+  role: "none" | "owner" | "member";
+  owner_email: string;
+  members: { id: string; email: string; joined_at: number }[];
+  invites: { code: string; created_at: number }[];
+  max: number;
+};
+export const getTeam = () => call<Team>("/team");
+export const createInvite = () => call<Team & { code: string }>("/team/invites", { method: "POST" });
+export const cancelInvite = (code: string) => call<Team>(`/team/invites/${encodeURIComponent(code)}`, { method: "DELETE" });
+export const joinTeam = (code: string) => call<Team>("/team/join", json("POST", { code }));
+export const removeTeamMember = (id: string) => call<Team>(`/team/members/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const leaveTeam = () => call<Team>("/team/leave", { method: "POST" });
+
+export type Referral = { enabled: boolean; credits: number; code: string; redeemed: boolean; rewarded_count: number; max: number };
+export const getReferral = () => call<Referral>("/referral");
+export const redeemReferral = (code: string) => call<Referral>("/referral/redeem", json("POST", { code }));
+
+export type DeletedAccount = {
+  deleted: boolean;
+  designs_removed: number;
+  floor_plans_removed: number;
+  sign_in_removed: boolean;
+  note: string;
+};
+
+/** Delete the signed-in person's designs, plans, photos, studio settings and email. */
+export async function deleteMyAccount(): Promise<DeletedAccount> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/me`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: "DELETE" }),
+    });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
 export async function getStyles(): Promise<StyleLibrary> {
   let res: Response;
   try {
@@ -136,6 +217,20 @@ export async function getPalettes(): Promise<Palette[]> {
   return res.json();
 }
 
+export type ExtraOption = { key: string; label: string; group: string };
+
+/** Lighting and drapery add-ons for each mode. */
+export async function getExtras(): Promise<Record<Mode, ExtraOption[]>> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/extras`);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
 export type DesignBatch = {
   batch_id: string;
   designs: Design[];
@@ -150,6 +245,7 @@ export async function createDesign(input: {
   variations: number;
   palette: string;
   colours: string[];
+  extras?: string[];
 }): Promise<DesignBatch> {
   const form = new FormData();
   form.append("image", input.file);
@@ -159,6 +255,7 @@ export async function createDesign(input: {
   form.append("variations", String(input.variations));
   form.append("palette", input.palette);
   form.append("colours", input.colours.join(","));
+  form.append("extras", (input.extras ?? []).join(","));
 
   let res: Response;
   try {
@@ -281,13 +378,15 @@ export async function makeReel(designId: string, refresh = false): Promise<{ vid
 export const CURRENCIES = ["GBP", "NGN", "USD", "EUR"] as const;
 export const UNITS = ["each", "per metre", "per set", "per table", "per hour", "flat fee"] as const;
 
-export type PriceItem = { name: string; price: number; unit: string };
+export type PriceItem = { name: string; price: number; unit: string; supplier?: string };
 
 export type Studio = {
   business_name: string;
   tagline: string;
   email: string;
   phone: string;
+  website: string;
+  footer_note: string;
   brand_colour: string;
   currency: string;
   markup_percent: number;
@@ -306,6 +405,7 @@ export type QuoteLine = {
   unit: string;
   unit_price: number;
   priced_from: string | null;
+  supplier?: string;
   line_total?: number;
 };
 
@@ -329,7 +429,16 @@ export type Quote = {
   };
 };
 
+export type ClientComment = { id: string; side: "client" | "designer"; name: string; text: string; at: number; seen?: boolean };
+export type Feedback = { approval: { name: string; note: string; at: number } | null; comments: ClientComment[] };
+export type ProposalOption = { id: string; variant: number | null; image_url: string };
+
 export type Proposal = {
+  /** The other options made in the same go (empty when there was only one). */
+  options: ProposalOption[];
+  /** The option a client approved, if any. */
+  chosen: { id: string; variant: number | null; by: string } | null;
+  feedback: Feedback;
   studio: Studio;
   design: Design;
   style_name: string;
@@ -358,8 +467,23 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const getMe = () => call<Me>("/me");
-export const getMyDesigns = () => call<{ designs: (Partial<Design> & { id: string; image_url: string; created_at: number })[] }>("/designs");
+export type ClientSummary = { approved: boolean; comments: number; unread: number };
+export const getMyDesigns = () =>
+  call<{ designs: (Partial<Design> & { id: string; image_url: string; created_at: number; client?: ClientSummary })[] }>("/designs");
+
+/* ---------- client feedback on a proposal (the first two need no sign-in) ---------- */
+
+export const sendClientComment = (designId: string, name: string, text: string) =>
+  call<{ feedback: Feedback }>(`/designs/${designId}/comments`, json("POST", { name, text }));
+export const approveDesign = (designId: string, name: string, note: string) =>
+  call<{ feedback: Feedback }>(`/designs/${designId}/approve`, json("POST", { name, note }));
+/** Designer only. Opening it marks the client's comments as read. */
+export const getFeedback = (designId: string) => call<Feedback>(`/designs/${designId}/feedback`);
+export const replyToClient = (designId: string, text: string) => call<Feedback>(`/designs/${designId}/feedback/reply`, json("POST", { text }));
+export const reopenApproval = (designId: string) => call<Feedback>(`/designs/${designId}/feedback/reopen`, { method: "POST" });
 export const getDesign = (designId: string) => call<Design>(`/designs/${designId}`);
+/** Every version made from the same photo, oldest first. */
+export const getVersions = (designId: string) => call<{ versions: Design[] }>(`/designs/${designId}/versions`);
 
 export type Pack = { key: string; name: string; credits: number; prices: Record<string, number> };
 export type PayProvider = { key: "stripe" | "paystack"; currency: string };
@@ -396,10 +520,11 @@ export function uploadLogo(file: File) {
   return call<Studio>("/studio/logo", { method: "POST", body: form });
 }
 
-export const createQuote = (designId: string, refresh = false) =>
-  call<Quote>(`/designs/${designId}/quote${refresh ? "?refresh=true" : ""}`, { method: "POST" });
-export const getQuote = (designId: string) => call<Quote>(`/designs/${designId}/quote`);
-export const saveQuote = (designId: string, quote: Quote) => call<Quote>(`/designs/${designId}/quote`, json("PUT", quote));
+/** `base` is "/designs" for a design's quote, or "/floorplans" for the quote on a floor plan's furniture. */
+export const createQuote = (id: string, refresh = false, base = "/designs") =>
+  call<Quote>(`${base}/${id}/quote${refresh ? "?refresh=true" : ""}`, { method: "POST" });
+export const getQuote = (id: string, base = "/designs") => call<Quote>(`${base}/${id}/quote`);
+export const saveQuote = (id: string, quote: Quote, base = "/designs") => call<Quote>(`${base}/${id}/quote`, json("PUT", quote));
 export const getProposal = (designId: string) => call<Proposal>(`/designs/${designId}/proposal`);
 
 export async function downloadImage(url: string, filename: string): Promise<void> {

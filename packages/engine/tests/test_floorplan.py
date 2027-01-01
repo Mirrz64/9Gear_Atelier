@@ -207,3 +207,66 @@ def test_furniture_stays_with_its_room_when_the_plan_moves_to_the_origin():
     layout = parse_floorplan(data)
     assert (layout.rooms[0].x, layout.rooms[0].z) == (0, 0)
     assert (layout.furniture[0].x, layout.furniture[0].z) == (1, 1)  # measured from the room, so it doesn't move
+
+
+# ---------- placing rooms from boxes on the picture ----------
+
+def boxed(**overrides):
+    kitchen = {"id": "kit", "name": "Kitchen", "floor": 0, "kind": "kitchen", "box": [100, 100, 300, 300],
+               "x": 9.0, "z": 9.0, "w": 4.0, "d": 4.0, "dims_label": "4m x 4m"}
+    lounge = {"id": "lou", "name": "Lounge", "floor": 0, "kind": "living", "box": [100, 305, 300, 505],
+              "x": 0.0, "z": 0.0, "w": 4.0, "d": 4.0, "dims_label": "4m x 4m"}
+    return {"floors": ["Ground floor"], "rooms": [dict(kitchen, **overrides.get("kitchen", {})),
+                                                   dict(lounge, **overrides.get("lounge", {}))], "doors": []}
+
+
+def test_boxes_decide_where_rooms_sit_and_neighbours_touch():
+    layout = parse_floorplan(boxed())
+    kit, lou = layout.rooms
+    assert (kit.x, kit.z) == (0.0, 0.0) and lou.x == 0.0  # the model's wrong x and z are ignored
+    assert round(kit.z + kit.d, 2) == lou.z  # the 0.1 m gap between the boxes was closed
+    assert "placed from their outlines" in layout.notes
+
+
+def test_printed_size_listed_the_wrong_way_round_is_turned_to_fit_the_box():
+    layout = parse_floorplan(boxed(kitchen={"box": [100, 100, 400, 300], "w": 3.0, "d": 4.5}))
+    kit = layout.rooms[0]
+    assert kit.w > kit.d  # the box is wider than it is tall
+
+
+def test_rooms_without_a_printed_size_take_their_size_from_the_box_and_scale():
+    layout = parse_floorplan(boxed(lounge={"dims_label": None}))
+    assert layout.rooms[1].w == 4.0  # 200 units * 0.02 m per unit
+
+
+def test_each_floor_starts_at_the_origin():
+    data = boxed()
+    for room in data["rooms"]:
+        room["floor"] = 0
+    upper = dict(data["rooms"][0], id="up1", name="Bedroom 1", floor=1, kind="bedroom", box=[600, 600, 800, 800])
+    upper2 = dict(data["rooms"][1], id="up2", name="Bedroom 2", floor=1, kind="bedroom", box=[600, 805, 800, 1005])
+    data["rooms"] += [upper, upper2]
+    data["floors"] = ["Ground floor", "First floor"]
+    layout = parse_floorplan(data)
+    assert min(r.x for r in layout.rooms if r.floor == 1) == 0.0
+    assert min(r.z for r in layout.rooms if r.floor == 1) == 0.0
+
+
+def test_a_single_box_or_no_boxes_leaves_the_models_own_positions():
+    data = boxed()
+    del data["rooms"][1]["box"]
+    layout = parse_floorplan(data)
+    assert [(r.x, r.z) for r in layout.rooms] == [(9.0, 9.0), (0.0, 0.0)]
+    assert "placed from their outlines" not in layout.notes
+
+
+def test_prompt_asks_for_boxes():
+    assert '"box"' in build_floorplan_prompt() and "0 to 1000" in build_floorplan_prompt()
+
+
+def test_an_owner_hint_reaches_the_reading_prompt_and_is_kept_short_and_plain():
+    from atelier_engine import build_floorplan_prompt
+
+    assert "lounge is 5 m wide" in build_floorplan_prompt("  the lounge\nis   5 m wide ")
+    assert "owner of this plan says" not in build_floorplan_prompt("")
+    assert len(build_floorplan_prompt("x" * 5000)) < len(build_floorplan_prompt("")) + 500

@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
 import { FloorplanEditor } from "@/components/FloorplanEditor";
+import { FurnishPanel } from "@/components/FurnishPanel";
+import { RoomsPanel } from "@/components/RoomsPanel";
 import { FloorplanViewer } from "@/components/FloorplanViewer";
 import { ApiError, fileUrl } from "@/lib/api";
 import { deleteFloorplan, getFloorplan, saveFloorplan, type FloorPlan, type Layout } from "@/lib/floorplans";
@@ -15,7 +17,7 @@ function Plan({ id }: { id: string }) {
   const router = useRouter();
   const [plan, setPlan] = useState<FloorPlan | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
-  const [tab, setTab] = useState<"check" | "3d">("check");
+  const [tab, setTab] = useState<"check" | "3d" | "furnish" | "rooms">("check");
   const [selected, setSelected] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,7 +58,7 @@ function Plan({ id }: { id: string }) {
       setPlan(saved);
       setLayout(saved.layout);
       setDirty(false);
-      setTab("3d");
+      if (tab === "check") setTab("3d");
       setMessage({ text: "Layout confirmed." });
     } catch (err) {
       setMessage({ text: err instanceof ApiError ? err.message : "The layout could not be saved.", error: true });
@@ -113,6 +115,12 @@ function Plan({ id }: { id: string }) {
             <button type="button" role="tab" aria-selected={tab === "3d"} aria-pressed={tab === "3d"} onClick={() => setTab("3d")}>
               3D view
             </button>
+            <button type="button" role="tab" aria-selected={tab === "furnish"} aria-pressed={tab === "furnish"} onClick={() => setTab("furnish")}>
+              Furnish
+            </button>
+            <button type="button" role="tab" aria-selected={tab === "rooms"} aria-pressed={tab === "rooms"} onClick={() => setTab("rooms")}>
+              Rooms
+            </button>
           </div>
 
           {tab === "check" ? (
@@ -127,11 +135,38 @@ function Plan({ id }: { id: string }) {
                   Check each room against the plan. Sizes are in metres, measured from the top-left corner of each
                   floor. The 3D view updates as you edit.
                 </p>
-                <FloorplanEditor layout={layout} onChange={edit} selectedId={selected} onSelect={setSelected} />
+                <FloorplanEditor layout={layout} onChange={edit} selectedId={selected} onSelect={setSelected} planImage={fileUrl(plan.image_url)} />
               </div>
             </div>
-          ) : (
+          ) : tab === "3d" ? (
             <FloorplanViewer layout={layout} selectedId={selected} onSelect={setSelected} />
+          ) : tab === "rooms" ? (
+            <RoomsPanel
+              plan={plan}
+              dirty={dirty}
+              onPlan={(p) => {
+                setPlan(p);
+                if (!dirty) setLayout(p.layout);
+              }}
+              onPlaced={(roomId) => {
+                setSelected(roomId);
+                setTab("furnish");
+                setMessage({ text: "Furniture from the design is on the plan as an estimate. Drag pieces to the exact spots." });
+              }}
+            />
+          ) : (
+            <FurnishPanel
+              plan={plan}
+              layout={layout}
+              dirty={dirty}
+              selectedId={selected}
+              onSelect={setSelected}
+              onPlan={(p) => {
+                setPlan(p);
+                setLayout(p.layout);
+              }}
+              onEdit={edit}
+            />
           )}
 
           <div className={styles.actions}>

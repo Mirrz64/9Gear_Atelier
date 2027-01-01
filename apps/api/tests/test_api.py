@@ -5,20 +5,22 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import time
+import uuid
 
 import jwt
 
-from app.main import accounts, app, get_router
+from app.main import STORAGE_DIR, accounts, app, get_router
 from atelier_engine import ModelRouter
 from atelier_engine.providers import ProviderError
 
 
 class FakeProvider:
     def __init__(self, name="fake", fail=False):
-        self.name, self.fail, self.calls = name, fail, 0
+        self.name, self.fail, self.calls, self.prompts = name, fail, 0, []
 
     def edit(self, image, prompt):
         self.calls += 1
+        self.prompts.append(prompt)
         if self.fail:
             raise ProviderError("down")
         return Image.new("RGB", image.size, (10, 120, 80))
@@ -444,7 +446,210 @@ def test_health_is_public():
     assert TestClient(app).get("/health").json() == {"status": "ok"}
 
 
-def test_floor_plans_are_off_by_default(client):
+def test_floor_plans_are_off_by_default():
+    # A fresh process with the switch forced off, so a developer's own .env (which may turn it on) can't change
+    # the result. load_dotenv never overrides a variable that is already set.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import os; os.environ['ATELIER_FEATURE_FLOORPLANS'] = 'off'\n"
+        "from app.main import app\n"
+        "print(any(getattr(r, 'path', '').startswith('/floorplans') for r in app.routes))"
+    )
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().splitlines()[-1] == "False"
+
+
+# ---------- rate limits, signup limit, export and deletion ----------
+
+def test_too_many_requests_from_one_address_get_a_429_that_the_browser_can_read(monkeypatch):
+    monkeypatch.setenv("ATELIER_RATE_IP_PER_MIN", "3")
+    c = TestClient(app, headers=auth("rl-user", "rl@example.com"))
+    assert [c.get("/me").status_code for _ in range(3)] == [200, 200, 200]
+    blocked = c.get("/me", headers={"Origin": "http://localhost:3000"})
+    assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) >= 1
+    assert blocked.headers["access-control-allow-origin"] == "http://localhost:3000"  # so the web app can show it
+    assert c.get("/health").status_code == 200  # the health check is never limited
+
+
+def test_paid_work_is_rate_limited_per_person_and_a_refused_request_costs_nothing(client, monkeypatch):
     c, _ = client
-    assert c.get("/floorplans").status_code == 404
-    assert not any(getattr(r, "path", "").startswith("/floorplans") for r in app.routes)
+    monkeypatch.setenv("ATELIER_RATE_AI_PER_MIN", "1")
+    user = TestClient(app, headers=auth(f"rl-{uuid.uuid4().hex}", "rl2@example.com"))
+    assert post(user).status_code == 201
+    balance = user.get("/me").json()["credits"]
+    second = post(user)
+    assert second.status_code == 429
+    assert user.get("/me").json()["credits"] == balance
+
+
+def test_many_new_accounts_from_one_address_get_fewer_starter_credits(monkeypatch):
+    monkeypatch.setenv("ATELIER_SIGNUPS_PER_IP_PER_DAY", "1")
+    monkeypatch.setenv("ATELIER_STARTER_CREDITS_FLAGGED", "3")
+    first_user = TestClient(app, headers=auth(f"su-{uuid.uuid4().hex}", "su1@example.com"))
+    second_user = TestClient(app, headers=auth(f"su-{uuid.uuid4().hex}", "su2@example.com"))
+    assert first_user.get("/me").json()["credits"] == 1000
+    assert second_user.get("/me").json()["credits"] == 3
+
+
+def test_a_person_can_export_and_then_delete_their_account(client):
+    c, _ = client
+    uid = f"del-{uuid.uuid4().hex}"
+    me = TestClient(app, headers=auth(uid, "del@example.com"))
+    mine = first(post(me))
+    other = first(post(c))  # another person's design must survive
+
+    exported = me.get("/me/export")
+    assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
+    body = exported.json()
+    assert [d["id"] for d in body["design_records"]] == [mine["id"]]
+    assert "prompt" not in body["design_records"][0] and "owner_id" not in body["design_records"][0]
+    assert body["account"]["email"] == "del@example.com"
+
+    assert me.request("DELETE", "/me", json={}).status_code == 422  # must confirm
+    balance = me.get("/me").json()["credits"]
+    res = me.request("DELETE", "/me", json={"confirm": "delete"})
+    assert res.status_code == 200 and res.json()["designs_removed"] == 1
+    assert not (STORAGE_DIR / mine["id"]).exists()
+    assert me.get(f"/designs/{mine['id']}").status_code == 404
+    assert me.get("/designs").json()["designs"] == []
+    assert me.get("/me").json()["credits"] == balance  # signing in again doesn't hand out starter credits again
+    assert c.get(f"/designs/{other['id']}").status_code == 200
+
+
+# ---------- client feedback on proposals ----------
+
+def test_a_client_can_comment_and_approve_without_signing_in(client):
+    c, _ = client
+    design = first(post(c, variations="2"))  # 'first' only returns one; the batch has two options
+    batch = c.get(f"/designs/{design['id']}/proposal").json()
+    assert len(batch["options"]) == 2 and batch["chosen"] is None and batch["feedback"]["approval"] is None
+
+    public = TestClient(app)
+    res = public.post(f"/designs/{design['id']}/comments", json={"name": "Ada", "text": "Love it, can the sofa be blue?"})
+    assert res.status_code == 201, res.text
+    assert public.post(f"/designs/{design['id']}/comments", json={"name": "Ada", "text": "  "}).status_code == 422
+    assert public.post(f"/designs/{design['id']}/approve", json={"name": ""}).status_code == 422
+
+    ok = public.post(f"/designs/{design['id']}/approve", json={"name": "Ada Obi", "note": "Go ahead"})
+    assert ok.status_code == 200, ok.text
+    assert public.post(f"/designs/{design['id']}/approve", json={"name": "Ada Obi"}).status_code == 409
+
+    seen = public.get(f"/designs/{design['id']}/proposal").json()
+    assert seen["chosen"]["by"] == "Ada Obi" and seen["feedback"]["approval"]["note"] == "Go ahead"
+
+    # the other option can't also be approved while one is
+    other = next(o for o in seen["options"] if o["id"] != design["id"])
+    assert public.post(f"/designs/{other['id']}/approve", json={"name": "Someone"}).status_code == 409
+
+
+def test_the_designer_sees_feedback_replies_and_can_reopen(client):
+    c, _ = client
+    design = first(post(c))
+    public = TestClient(app)
+    public.post(f"/designs/{design['id']}/comments", json={"name": "Ada", "text": "Lighter curtains please"})
+    listed = c.get("/designs").json()["designs"]
+    mine = next(d for d in listed if d["id"] == design["id"])
+    assert mine["client"] == {"approved": False, "comments": 1, "unread": 1}
+
+    body = c.get(f"/designs/{design['id']}/feedback").json()
+    assert body["comments"][0]["text"] == "Lighter curtains please"
+    assert c.get("/designs").json()["designs"][0]["client"]["unread"] == 0  # reading marks them seen
+
+    assert c.post(f"/designs/{design['id']}/feedback/reply", json={"text": "Done, see the new option"}).status_code == 201
+    public.post(f"/designs/{design['id']}/approve", json={"name": "Ada"})
+    reopened = c.post(f"/designs/{design['id']}/feedback/reopen").json()
+    assert reopened["approval"] is None and len(reopened["comments"]) == 2
+
+    # strangers can't read or change the designer's side
+    other = TestClient(app, headers=auth("someone-else", "else@example.com"))
+    assert other.get(f"/designs/{design['id']}/feedback").status_code == 404
+    assert other.post(f"/designs/{design['id']}/feedback/reopen").status_code == 404
+
+
+def test_a_mood_board_pdf_is_made_for_the_owner_only(client):
+    c, _ = client
+    design = first(post(c))
+    res = c.get(f"/designs/{design['id']}/moodboard")
+    assert res.status_code == 200 and res.content.startswith(b"%PDF")
+    assert "attachment" in res.headers["content-disposition"]
+    other = TestClient(app, headers=auth("someone-else", "else@example.com"))
+    assert other.get(f"/designs/{design['id']}/moodboard").status_code == 404
+
+
+def test_add_ons_are_listed_validated_and_reach_the_prompt(client):
+    c, provider = client
+    listed = c.get("/extras").json()
+    assert any(e["key"] == "fairy_lights" for e in listed["interior"]) and any(e["key"] == "backdrop" for e in listed["event"])
+    bad = c.post("/designs", data={"mode": "interior", "style": "modern", "room": "bedroom", "variations": "1", "extras": "backdrop"},
+                 files={"image": ("room.jpg", jpeg(), "image/jpeg")})
+    assert bad.status_code == 422
+    ok = c.post("/designs", data={"mode": "interior", "style": "modern", "room": "bedroom", "variations": "1", "extras": "fairy_lights,curtains"},
+                files={"image": ("room.jpg", jpeg(), "image/jpeg")})
+    assert ok.status_code == 201, ok.text
+    assert any("fairy lights" in p.lower() for p in provider.prompts)
+
+
+# ---------- teams ----------
+
+def test_a_team_member_works_on_the_owners_designs_but_keeps_their_own_account(client):
+    _, provider = client
+    app.dependency_overrides[get_router] = lambda: ModelRouter([provider])
+    owner = TestClient(app, headers=auth("team-owner-1", "owner1@example.com"))
+    design = first(post(owner))
+    member = TestClient(app, headers=auth("member-1", "member@example.com"))
+    assert member.get("/designs").json()["designs"] == []        # not in the team yet
+
+    code = owner.post("/team/invites").json()["code"]
+    joined = member.post("/team/join", json={"code": code})
+    assert joined.status_code == 200 and joined.json()["role"] == "member"
+
+    assert [d["id"] for d in member.get("/designs").json()["designs"]] == [design["id"]]
+    assert member.get(f"/designs/{design['id']}").status_code == 200
+    me = member.get("/me").json()
+    assert me["id"] == "member-1" and me["team_role"] == "member"
+    assert me["credits"] == owner.get("/me").json()["credits"]   # one shared balance
+    assert owner.get("/me").json()["team_role"] == "owner"
+
+    # a member can't manage the team
+    assert member.post("/team/invites").status_code == 403
+
+    # deleting or exporting as the member touches only the member's own account
+    assert member.get("/me/export").json()["design_records"] == []
+    assert member.request("DELETE", "/me", json={"confirm": "DELETE"}).status_code == 200
+    assert [d["id"] for d in owner.get("/designs").json()["designs"]] == [design["id"]]
+
+
+def test_leaving_and_removing_restore_separate_workspaces(client):
+    _, provider = client
+    owner = TestClient(app, headers=auth("team-owner-2", "owner2@example.com"))
+    design = first(post(owner))
+    member = TestClient(app, headers=auth("member-2", "m2@example.com"))
+    member.post("/team/join", json={"code": owner.post("/team/invites").json()["code"]})
+    assert member.post("/team/leave").json()["role"] == "none"
+    assert member.get("/designs").json()["designs"] == []
+
+    member.post("/team/join", json={"code": owner.post("/team/invites").json()["code"]})
+    assert owner.delete("/team/members/member-2").status_code == 200
+    assert member.get(f"/designs/{design['id']}").status_code == 404
+    assert member.post("/team/join", json={"code": "wrong"}).status_code == 404
+
+
+def test_versions_lists_the_options_and_changes_made_from_one_photo(client):
+    c, _ = client
+    batch = c.post("/designs", data={"mode": "interior", "style": "modern", "room": "bedroom", "variations": "2"},
+                   files={"image": ("room.jpg", jpeg(), "image/jpeg")}).json()
+    one = batch["designs"][0]
+    child = c.post(f"/designs/{one['id']}/refine", data={"instruction": "make the curtains blue"})
+    assert child.status_code == 201, child.text
+    versions = c.get(f"/designs/{child.json()['id']}/versions").json()["versions"]
+    ids = [v["id"] for v in versions]
+    assert set(ids) >= {d["id"] for d in batch["designs"]} | {child.json()["id"]}
+    assert all("owner_id" not in v and "prompt" not in v for v in versions)
+    assert ids == [v["id"] for v in sorted(versions, key=lambda v: v["created_at"])]
+    other = TestClient(app, headers=auth("someone-else", "else@example.com"))
+    assert other.get(f"/designs/{one['id']}/versions").status_code == 404
