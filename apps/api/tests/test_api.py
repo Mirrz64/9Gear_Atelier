@@ -518,3 +518,53 @@ def test_a_person_can_export_and_then_delete_their_account(client):
     assert me.get("/designs").json()["designs"] == []
     assert me.get("/me").json()["credits"] == balance  # signing in again doesn't hand out starter credits again
     assert c.get(f"/designs/{other['id']}").status_code == 200
+
+
+# ---------- client feedback on proposals ----------
+
+def test_a_client_can_comment_and_approve_without_signing_in(client):
+    c, _ = client
+    design = first(post(c, variations="2"))  # 'first' only returns one; the batch has two options
+    batch = c.get(f"/designs/{design['id']}/proposal").json()
+    assert len(batch["options"]) == 2 and batch["chosen"] is None and batch["feedback"]["approval"] is None
+
+    public = TestClient(app)
+    res = public.post(f"/designs/{design['id']}/comments", json={"name": "Ada", "text": "Love it, can the sofa be blue?"})
+    assert res.status_code == 201, res.text
+    assert public.post(f"/designs/{design['id']}/comments", json={"name": "Ada", "text": "  "}).status_code == 422
+    assert public.post(f"/designs/{design['id']}/approve", json={"name": ""}).status_code == 422
+
+    ok = public.post(f"/designs/{design['id']}/approve", json={"name": "Ada Obi", "note": "Go ahead"})
+    assert ok.status_code == 200, ok.text
+    assert public.post(f"/designs/{design['id']}/approve", json={"name": "Ada Obi"}).status_code == 409
+
+    seen = public.get(f"/designs/{design['id']}/proposal").json()
+    assert seen["chosen"]["by"] == "Ada Obi" and seen["feedback"]["approval"]["note"] == "Go ahead"
+
+    # the other option can't also be approved while one is
+    other = next(o for o in seen["options"] if o["id"] != design["id"])
+    assert public.post(f"/designs/{other['id']}/approve", json={"name": "Someone"}).status_code == 409
+
+
+def test_the_designer_sees_feedback_replies_and_can_reopen(client):
+    c, _ = client
+    design = first(post(c))
+    public = TestClient(app)
+    public.post(f"/designs/{design['id']}/comments", json={"name": "Ada", "text": "Lighter curtains please"})
+    listed = c.get("/designs").json()["designs"]
+    mine = next(d for d in listed if d["id"] == design["id"])
+    assert mine["client"] == {"approved": False, "comments": 1, "unread": 1}
+
+    body = c.get(f"/designs/{design['id']}/feedback").json()
+    assert body["comments"][0]["text"] == "Lighter curtains please"
+    assert c.get("/designs").json()["designs"][0]["client"]["unread"] == 0  # reading marks them seen
+
+    assert c.post(f"/designs/{design['id']}/feedback/reply", json={"text": "Done, see the new option"}).status_code == 201
+    public.post(f"/designs/{design['id']}/approve", json={"name": "Ada"})
+    reopened = c.post(f"/designs/{design['id']}/feedback/reopen").json()
+    assert reopened["approval"] is None and len(reopened["comments"]) == 2
+
+    # strangers can't read or change the designer's side
+    other = TestClient(app, headers=auth("someone-else", "else@example.com"))
+    assert other.get(f"/designs/{design['id']}/feedback").status_code == 404
+    assert other.post(f"/designs/{design['id']}/feedback/reopen").status_code == 404

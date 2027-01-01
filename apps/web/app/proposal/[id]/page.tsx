@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, fileUrl, getProposal, type DecorItem, type Proposal } from "@/lib/api";
+import { ProposalFeedback } from "@/components/ProposalFeedback";
 import { formatMoney } from "@/lib/money";
 
 function groups(items: DecorItem[]): [string, DecorItem[]][] {
@@ -197,6 +198,8 @@ export default function ProposalPage() {
             </section>
           )
         )}
+
+        <ProposalFeedback designId={id} proposal={p} />
 
         {studio.terms && (
           <section className="proposal__section">

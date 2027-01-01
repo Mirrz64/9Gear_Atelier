@@ -34,7 +34,7 @@ from atelier_engine import (
 )
 from atelier_engine.colours import colour_name
 
-from app import accounts
+from app import accounts, feedback
 from app.ratelimit import limiter
 from app.auth import User, current_user
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
@@ -267,7 +267,10 @@ def me(user: User = Depends(signed_in)):
 @app.get("/designs")
 def my_designs(user: User = Depends(signed_in), before: float | None = None):
     """The signed-in user's designs, newest first (60 at a time; pass `before` for more)."""
-    return {"designs": accounts.list_designs(user.id, before=before)}
+    designs = accounts.list_designs(user.id, before=before)
+    for d in designs:
+        d["client"] = feedback.summary(STORAGE_DIR / d["id"])
+    return {"designs": designs}
 
 
 @app.get("/styles")
@@ -563,7 +566,22 @@ def proposal(design_id: str):
     except StyleNotFound:
         style_name = record["style"].replace("_", " ")
     walk = _read_status(design_id)
+    options, chosen = [], None
+    for sibling in accounts.batch_designs(record.get("batch_id") or "", owner_id):
+        try:
+            other = _load_record(sibling["id"])
+        except HTTPException:
+            continue
+        options.append({"id": other["id"], "variant": other.get("variant"), "image_url": other["image_url"]})
+        approval = feedback.load(STORAGE_DIR / other["id"])["approval"]
+        if approval and chosen is None:
+            chosen = {"id": other["id"], "variant": other.get("variant"), "by": approval["name"]}
+    if len(options) < 2:
+        options = []
     return {
+        "options": options,
+        "chosen": chosen,
+        "feedback": feedback.load(folder),
         "studio": _studio_body(owner_id),
         "design": record,
         "style_name": style_name[0].upper() + style_name[1:],
@@ -573,6 +591,68 @@ def proposal(design_id: str):
         "walkthrough_url": walk.get("video_url") if walk.get("status") == "done" else None,
         "reel_url": f"/files/{design_id}/reel.mp4" if (folder / "reel.mp4").exists() else None,
     }
+
+
+def _public_feedback_limit(request: Request, design_id: str) -> None:
+    """Anyone with the link can write here, so keep one address from flooding a proposal."""
+    wait = limiter.check(f"feedback:{_client_ip(request)}:{design_id}", _int_env("ATELIER_FEEDBACK_PER_HOUR", 20), 3600)
+    if wait is not None:
+        raise HTTPException(429, "You've sent a lot of messages. Please try again a little later.", headers={"Retry-After": str(int(wait) + 1)})
+
+
+@app.post("/designs/{design_id}/comments", status_code=201)
+def client_comment(design_id: str, request: Request, data: dict = Body(...)):
+    """A client's comment on a proposal. Public, like the proposal itself."""
+    _load_record(design_id)
+    _public_feedback_limit(request, design_id)
+    try:
+        comment = feedback.add_comment(STORAGE_DIR / design_id, "client", data.get("name"), data.get("text"))
+    except feedback.FeedbackError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"comment": comment, "feedback": feedback.load(STORAGE_DIR / design_id)}
+
+
+@app.post("/designs/{design_id}/approve")
+def client_approve(design_id: str, request: Request, data: dict = Body(...)):
+    """A client approves this design (the option they chose). Public, like the proposal itself."""
+    record = _load_record(design_id)
+    _public_feedback_limit(request, design_id)
+    for sibling in accounts.batch_designs(record.get("batch_id") or "", record.get("owner_id", "")):
+        if sibling["id"] != design_id and feedback.load(STORAGE_DIR / sibling["id"])["approval"]:
+            raise HTTPException(409, "Another option from this set has already been approved. Ask the designer to reopen it.")
+    try:
+        approval = feedback.approve(STORAGE_DIR / design_id, data.get("name"), data.get("note"))
+    except feedback.FeedbackError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"approval": approval, "feedback": feedback.load(STORAGE_DIR / design_id)}
+
+
+@app.get("/designs/{design_id}/feedback")
+def my_feedback(design_id: str, user: User = Depends(signed_in)):
+    """The designer's view of what the client said. Opening it marks the comments as read."""
+    _load_owned(design_id, user)
+    folder = STORAGE_DIR / design_id
+    body = feedback.load(folder)
+    feedback.mark_seen(folder)
+    return body
+
+
+@app.post("/designs/{design_id}/feedback/reply", status_code=201)
+def reply_to_client(design_id: str, data: dict = Body(...), user: User = Depends(signed_in)):
+    _load_owned(design_id, user)
+    try:
+        feedback.add_comment(STORAGE_DIR / design_id, "designer", "", data.get("text"))
+    except feedback.FeedbackError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return feedback.load(STORAGE_DIR / design_id)
+
+
+@app.post("/designs/{design_id}/feedback/reopen")
+def reopen_approval(design_id: str, user: User = Depends(signed_in)):
+    """Take an approval back, so the client can choose again."""
+    _load_owned(design_id, user)
+    feedback.reopen(STORAGE_DIR / design_id)
+    return feedback.load(STORAGE_DIR / design_id)
 
 
 # ---------- before/after reveal reels ----------

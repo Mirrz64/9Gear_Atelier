@@ -58,6 +58,10 @@ def init(path: Path) -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
         if "deleted_at" not in columns:
             db.execute("ALTER TABLE users ADD COLUMN deleted_at REAL")
+        design_columns = {row["name"] for row in db.execute("PRAGMA table_info(designs)")}
+        if "batch_id" not in design_columns:
+            db.execute("ALTER TABLE designs ADD COLUMN batch_id TEXT")
+            db.execute("CREATE INDEX IF NOT EXISTS designs_batch ON designs(batch_id)")
 
 
 @contextmanager
@@ -136,11 +140,25 @@ def credit(user_id: str, amount: int, reason: str, ref: str | None = None) -> in
 def record_design(record: dict, owner_id: str) -> None:
     with _connect() as db:
         db.execute(
-            "INSERT OR REPLACE INTO designs (id, owner_id, kind, mode, style, room, palette, instruction, image_url, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO designs (id, owner_id, kind, mode, style, room, palette, instruction, image_url,"
+            " created_at, batch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (record["id"], owner_id, record.get("kind"), record.get("mode"), record.get("style"), record.get("room"),
-             record.get("palette"), record.get("instruction"), record.get("image_url"), record.get("created_at", time.time())),
+             record.get("palette"), record.get("instruction"), record.get("image_url"), record.get("created_at", time.time()),
+             record.get("batch_id")),
         )
+
+
+def batch_designs(batch_id: str, owner_id: str) -> list[dict]:
+    """The options made together in one go (same batch), in the order they were made."""
+    if not batch_id:
+        return []
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT id, image_url, created_at FROM designs WHERE batch_id = ? AND owner_id = ? AND kind = 'style'"
+            " ORDER BY created_at, id",
+            (batch_id, owner_id),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
 
 def list_designs(owner_id: str, limit: int = 60, before: float | None = None) -> list[dict]:

@@ -372,7 +372,16 @@ export type Quote = {
   };
 };
 
+export type ClientComment = { id: string; side: "client" | "designer"; name: string; text: string; at: number; seen?: boolean };
+export type Feedback = { approval: { name: string; note: string; at: number } | null; comments: ClientComment[] };
+export type ProposalOption = { id: string; variant: number | null; image_url: string };
+
 export type Proposal = {
+  /** The other options made in the same go (empty when there was only one). */
+  options: ProposalOption[];
+  /** The option a client approved, if any. */
+  chosen: { id: string; variant: number | null; by: string } | null;
+  feedback: Feedback;
   studio: Studio;
   design: Design;
   style_name: string;
@@ -401,7 +410,20 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const getMe = () => call<Me>("/me");
-export const getMyDesigns = () => call<{ designs: (Partial<Design> & { id: string; image_url: string; created_at: number })[] }>("/designs");
+export type ClientSummary = { approved: boolean; comments: number; unread: number };
+export const getMyDesigns = () =>
+  call<{ designs: (Partial<Design> & { id: string; image_url: string; created_at: number; client?: ClientSummary })[] }>("/designs");
+
+/* ---------- client feedback on a proposal (the first two need no sign-in) ---------- */
+
+export const sendClientComment = (designId: string, name: string, text: string) =>
+  call<{ feedback: Feedback }>(`/designs/${designId}/comments`, json("POST", { name, text }));
+export const approveDesign = (designId: string, name: string, note: string) =>
+  call<{ feedback: Feedback }>(`/designs/${designId}/approve`, json("POST", { name, note }));
+/** Designer only. Opening it marks the client's comments as read. */
+export const getFeedback = (designId: string) => call<Feedback>(`/designs/${designId}/feedback`);
+export const replyToClient = (designId: string, text: string) => call<Feedback>(`/designs/${designId}/feedback/reply`, json("POST", { text }));
+export const reopenApproval = (designId: string) => call<Feedback>(`/designs/${designId}/feedback/reopen`, { method: "POST" });
 export const getDesign = (designId: string) => call<Design>(`/designs/${designId}`);
 
 export type Pack = { key: string; name: string; credits: number; prices: Record<string, number> };
