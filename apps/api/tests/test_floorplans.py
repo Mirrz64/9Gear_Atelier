@@ -94,9 +94,9 @@ def test_plan_keeps_detail_for_small_print(make_client, monkeypatch):
     seen = {}
     real = fp.read_floorplan
 
-    def spy(image, analyst):
+    def spy(image, analyst, hint=""):
         seen["size"] = image.size
-        return real(image, analyst)
+        return real(image, analyst, hint)
 
     monkeypatch.setattr(fp, "read_floorplan", spy)
     client = make_client(FakeAnalyst())

@@ -597,7 +597,9 @@ def test_add_ons_are_listed_validated_and_reach_the_prompt(client):
 # ---------- teams ----------
 
 def test_a_team_member_works_on_the_owners_designs_but_keeps_their_own_account(client):
-    owner, _ = client
+    _, provider = client
+    app.dependency_overrides[get_router] = lambda: ModelRouter([provider])
+    owner = TestClient(app, headers=auth("team-owner-1", "owner1@example.com"))
     design = first(post(owner))
     member = TestClient(app, headers=auth("member-1", "member@example.com"))
     assert member.get("/designs").json()["designs"] == []        # not in the team yet
@@ -623,7 +625,8 @@ def test_a_team_member_works_on_the_owners_designs_but_keeps_their_own_account(c
 
 
 def test_leaving_and_removing_restore_separate_workspaces(client):
-    owner, _ = client
+    _, provider = client
+    owner = TestClient(app, headers=auth("team-owner-2", "owner2@example.com"))
     design = first(post(owner))
     member = TestClient(app, headers=auth("member-2", "m2@example.com"))
     member.post("/team/join", json={"code": owner.post("/team/invites").json()["code"]})
