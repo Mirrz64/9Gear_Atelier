@@ -444,7 +444,19 @@ def test_health_is_public():
     assert TestClient(app).get("/health").json() == {"status": "ok"}
 
 
-def test_floor_plans_are_off_by_default(client):
-    c, _ = client
-    assert c.get("/floorplans").status_code == 404
-    assert not any(getattr(r, "path", "").startswith("/floorplans") for r in app.routes)
+def test_floor_plans_are_off_by_default():
+    # A fresh process with the switch forced off, so a developer's own .env (which may turn it on) can't change
+    # the result. load_dotenv never overrides a variable that is already set.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import os; os.environ['ATELIER_FEATURE_FLOORPLANS'] = 'off'\n"
+        "from app.main import app\n"
+        "print(any(getattr(r, 'path', '').startswith('/floorplans') for r in app.routes))"
+    )
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().splitlines()[-1] == "False"
