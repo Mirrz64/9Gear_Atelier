@@ -36,7 +36,7 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
   const [check, setCheck] = useState<RoomCheck | null>(null);
   const [pieceId, setPieceId] = useState<string | null>(null);
   const [render, setRender] = useState<RoomRender | null>(null);
-  const [busy, setBusy] = useState<"furnish" | "render" | null>(null);
+  const [busy, setBusy] = useState<"furnish" | "render" | "hall" | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   const ready = plan.confirmed && !dirty;
