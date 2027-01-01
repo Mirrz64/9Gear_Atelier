@@ -617,8 +617,11 @@ def test_a_tour_that_fails_to_render_says_so(make_client, tmp_path, monkeypatch)
 def test_a_real_tour_renders_from_the_plan(make_client, tmp_path):
     import shutil
 
-    if not shutil.which("ffmpeg"):
-        pytest.skip("ffmpeg is not installed")
+    try:
+        import imageio_ffmpeg  # noqa: F401
+    except ImportError:
+        if not shutil.which("ffmpeg"):
+            pytest.skip("ffmpeg is not installed")
     client = make_client(FakeAnalyst(json.dumps(PLAN)))
     plan_id = tour_plan(client, tmp_path)
     client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"})

@@ -18,7 +18,17 @@ LAYOUT = clean_layout({
 })
 PHOTO = Image.new("RGB", (800, 500), (120, 80, 60))
 DESIGN = Image.new("RGB", (800, 500), (60, 100, 120))
-HAS_FFMPEG = bool(shutil.which("ffmpeg"))
+def _ffmpeg_path():
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+FFMPEG = _ffmpeg_path()
+HAS_FFMPEG = bool(FFMPEG)
 
 
 def reveal(room_id, name):
@@ -59,7 +69,7 @@ def test_a_stop_with_nothing_to_show_is_refused():
 def test_a_tour_of_reveals_and_clips_renders_to_one_mp4(tmp_path):
     clip = tmp_path / "clip.mp4"
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=1",
+        [FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=1",
          "-pix_fmt", "yuv420p", str(clip)], check=True,
     )
     stops = [TourStop("living", "Living room", clip=clip.read_bytes()), reveal("bed", "Bedroom")]
@@ -67,7 +77,7 @@ def test_a_tour_of_reveals_and_clips_renders_to_one_mp4(tmp_path):
     assert data[4:8] == b"ftyp" and len(data) > 10_000
     out = tmp_path / "tour.mp4"
     out.write_bytes(data)
-    info = subprocess.run(["ffmpeg", "-i", str(out)], capture_output=True, text=True).stderr
+    info = subprocess.run([FFMPEG, "-i", str(out)], capture_output=True, text=True).stderr
     assert "1920x1080" in info
     # 3 s title card + 1 s clip + 5 s reveal
     assert "Duration: 00:00:09" in info
