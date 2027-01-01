@@ -568,3 +568,13 @@ def test_the_designer_sees_feedback_replies_and_can_reopen(client):
     other = TestClient(app, headers=auth("someone-else", "else@example.com"))
     assert other.get(f"/designs/{design['id']}/feedback").status_code == 404
     assert other.post(f"/designs/{design['id']}/feedback/reopen").status_code == 404
+
+
+def test_a_mood_board_pdf_is_made_for_the_owner_only(client):
+    c, _ = client
+    design = first(post(c))
+    res = c.get(f"/designs/{design['id']}/moodboard")
+    assert res.status_code == 200 and res.content.startswith(b"%PDF")
+    assert "attachment" in res.headers["content-disposition"]
+    other = TestClient(app, headers=auth("someone-else", "else@example.com"))
+    assert other.get(f"/designs/{design['id']}/moodboard").status_code == 404

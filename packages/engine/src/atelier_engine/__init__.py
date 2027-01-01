@@ -63,3 +63,7 @@ __all__ += [
     "FURNITURE_TYPES", "ROOM_KINDS", "Door", "FloorplanError", "Furniture", "Layout", "Room", "Window",
     "build_floorplan_prompt", "clean_layout", "guess_kind", "parse_floorplan", "read_floorplan",
 ]
+
+from .moodboard import palette_from_text, render_moodboard  # noqa: E402
+
+__all__ += ["palette_from_text", "render_moodboard"]

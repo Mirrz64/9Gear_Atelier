@@ -133,6 +133,25 @@ export async function downloadMyData(): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+/** Download a one-page PDF mood board for a design. Free. */
+export async function downloadMoodboard(designId: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/designs/${designId}/moodboard`);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `mood-board-${designId.slice(0, 8)}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export type DeletedAccount = {
   deleted: boolean;
   designs_removed: number;

@@ -19,7 +19,7 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from atelier_engine import (
@@ -27,7 +27,7 @@ from atelier_engine import (
     InvalidInstruction, InvalidPalette, InvalidRoomType, InvalidVariations, InventoryError,
     ModelRouter, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound,
     InvalidQuote, InvalidStudio, ReelError, check_variations, clean_studio, draft_quote,
-    finalise_quote, clean_instruction, extract_palette, generate_designs, get_style,
+    finalise_quote, clean_instruction, extract_palette, generate_designs, palette_from_text, render_moodboard, get_style,
     list_groups, list_items, render_reel,
     list_palettes, list_styles, load_image, make_walkthrough, palette_instruction, refine_design,
     validate_request,
@@ -653,6 +653,32 @@ def reopen_approval(design_id: str, user: User = Depends(signed_in)):
     _load_owned(design_id, user)
     feedback.reopen(STORAGE_DIR / design_id)
     return feedback.load(STORAGE_DIR / design_id)
+
+
+@app.get("/designs/{design_id}/moodboard")
+async def moodboard(design_id: str, user: User = Depends(signed_in)):
+    """A one-page PDF mood board: the design, its colours and its key pieces. Made locally, so it's free."""
+    record = _load_owned(design_id, user)
+    picture = load_image((STORAGE_DIR / design_id / "design.png").read_bytes(), max_side=2048)
+    try:
+        style_name = get_style(record["mode"], record["style"]).name
+    except StyleNotFound:
+        style_name = record["style"].replace("_", " ")
+    title = f"{style_name} {record['room']}" if record["mode"] == "interior" else style_name
+    items_path = STORAGE_DIR / design_id / "items.json"
+    items = []
+    if items_path.exists():
+        for it in json.loads(items_path.read_text(encoding="utf-8")).get("items", []):
+            qty = int(it.get("quantity") or 1)
+            items.append(f"{it.get('name', '')}" + (f" x{qty}" if qty > 1 else ""))
+    studio = _studio(user.id)
+    palette = record.get("palette", "")
+    pdf = await run_in_threadpool(
+        render_moodboard, picture, title[:1].upper() + title[1:], "" if palette == "Auto colours" else palette.split(":")[0][:60],
+        palette_from_text(palette, colour_name), items, studio.business_name, studio.brand_colour,
+    )
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="moodboard-{design_id[:8]}.pdf"'})
 
 
 # ---------- before/after reveal reels ----------

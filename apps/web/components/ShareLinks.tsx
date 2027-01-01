@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { ApiError, downloadMoodboard } from "@/lib/api";
 
 /** Copyable links a designer can send to a client. Neither link needs the client to sign in. */
 export function ShareLinks({ designId }: { designId: string }) {
   const [copied, setCopied] = useState<string | null>(null);
+  const [board, setBoard] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const links = [
     { key: "reveal", label: "Before and after", hint: "A quick look with a slider and the reel", href: `${origin}/reveal/${designId}` },
@@ -18,6 +20,16 @@ export function ShareLinks({ designId }: { designId: string }) {
       setTimeout(() => setCopied((c) => (c === key ? null : c)), 2000);
     } catch {
       window.prompt("Copy this link:", href);
+    }
+  }
+
+  async function moodboard() {
+    setBoard({ busy: true });
+    try {
+      await downloadMoodboard(designId);
+      setBoard({ busy: false });
+    } catch (err) {
+      setBoard({ busy: false, error: err instanceof ApiError ? err.message : "The mood board could not be made." });
     }
   }
 
@@ -40,6 +52,13 @@ export function ShareLinks({ designId }: { designId: string }) {
           </li>
         ))}
       </ul>
+      <p>
+        <button type="button" className="secondary" disabled={board.busy} onClick={moodboard}>
+          {board.busy ? "Making the board…" : "Download mood board (PDF)"}
+        </button>{" "}
+        <span className="muted">One page with the design, its colours and key pieces. Free.</span>
+      </p>
+      {board.error && <p className="field__help is-error" role="alert">{board.error}</p>}
     </section>
   );
 }
