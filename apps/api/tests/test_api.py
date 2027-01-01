@@ -181,9 +181,10 @@ class FakeVideo:
     name = "fake-video"
 
     def __init__(self, fail=False):
-        self.fail, self.calls = fail, 0
+        self.fail, self.calls, self.lengths = fail, 0, []
 
-    def animate(self, image, prompt):
+    def animate(self, image, prompt, seconds=None):
+        self.lengths.append(seconds)
         self.calls += 1
         if self.fail:
             raise RuntimeError("video service down")
@@ -209,6 +210,30 @@ def test_walkthrough_runs_and_is_reused(client):
     assert video.calls == 1
     c.post(f"/designs/{design['id']}/walkthrough?refresh=true")
     assert video.calls == 2
+
+
+def test_walkthrough_length_is_validated_and_priced_by_seconds(client):
+    from app.main import get_video_provider
+    c, _ = client
+    video = FakeVideo()
+    app.dependency_overrides[get_video_provider] = lambda: video
+    design = first(post(c))
+    url = f"/designs/{design['id']}/walkthrough"
+
+    options = c.get("/me").json()["walkthrough"]
+    assert [o["seconds"] for o in options["options"]] == [4, 6, 8]
+    cost = {o["seconds"]: o["cost"] for o in options["options"]}
+    assert cost[4] < cost[6] < cost[8] == c.get("/me").json()["costs"]["walkthrough"]
+
+    assert c.post(url + "?seconds=5").status_code == 422        # Veo can't make 5 seconds
+    before = c.get("/me").json()["credits"]
+    assert c.post(url + "?seconds=4").status_code == 202
+    assert video.lengths == [4]
+    assert c.get("/me").json()["credits"] == before - cost[4]
+    assert c.get(url).json()["clip_seconds"] == 4
+
+    c.post(url + "?seconds=8&refresh=true")
+    assert video.lengths == [4, 8]
 
 
 def test_walkthrough_failure_is_reported(client):

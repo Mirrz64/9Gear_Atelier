@@ -74,6 +74,7 @@ export type Me = {
   credits: number;
   team_role?: "none" | "owner" | "member";
   costs: { design_option: number; refine: number; items: number; walkthrough: number };
+  walkthrough?: { options: { seconds: number; cost: number }[]; default: number };
 };
 
 export function fileUrl(path: string): string {
@@ -318,6 +319,7 @@ export type WalkthroughStatus = {
   design_id: string;
   status: "none" | "queued" | "running" | "done" | "failed";
   video_url?: string;
+  clip_seconds?: number;
   error?: string;
 };
 
@@ -341,8 +343,11 @@ export function getWalkthrough(designId: string): Promise<WalkthroughStatus> {
   return walkthroughCall(designId);
 }
 
-export async function startWalkthrough(designId: string, refresh = false): Promise<WalkthroughStatus> {
-  const status = await walkthroughCall(designId, { method: "POST" }, refresh ? "?refresh=true" : "");
+export async function startWalkthrough(designId: string, refresh = false, seconds?: number): Promise<WalkthroughStatus> {
+  const query = new URLSearchParams();
+  if (refresh) query.set("refresh", "true");
+  if (seconds) query.set("seconds", String(seconds));
+  const status = await walkthroughCall(designId, { method: "POST" }, query.toString() ? `?${query.toString()}` : "");
   creditsChanged();
   return status;
 }

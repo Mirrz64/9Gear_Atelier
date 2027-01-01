@@ -530,3 +530,98 @@ def test_event_layout_rejects_bad_input(make_client):
     assert client.post(url, json={"guests": "many"}, headers=h).status_code == 422
     assert client.post(f"/floorplans/{plan_id}/rooms/ghost/event-layout", json={"guests": 10}, headers=h).status_code == 404
     assert client.post(url, json={"guests": 10}, headers={"x-user": "u2"}).status_code == 404
+
+
+# ---------- the tour video ----------
+
+
+def tour_plan(client, tmp_path, rooms=("hall", "lounge"), walkthrough_in=()):
+    """A plan with one finished design in each of `rooms`; `walkthrough_in` rooms also have a walkthrough clip."""
+    plan_id = upload(client).json()["id"]
+    path = tmp_path / "floorplans" / plan_id / "plan.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["photos"] = []
+    for n, room in enumerate(rooms):
+        design_id = uuid.uuid4().hex
+        folder = tmp_path / design_id
+        folder.mkdir()
+        (folder / "design.png").write_bytes(png())
+        (folder / "original.png").write_bytes(png())
+        if room in walkthrough_in:
+            (folder / "walkthrough.mp4").write_bytes(b"clip")
+        record["photos"].append({"id": f"p{n}", "room": room, "created_at": 1.0, "designs": [{"id": design_id, "created_at": 1.0}]})
+    path.write_text(json.dumps(record), encoding="utf-8")
+    return plan_id
+
+
+def test_a_tour_lists_walkthroughs_first_and_falls_back_to_reveals(make_client, tmp_path):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = tour_plan(client, tmp_path, walkthrough_in=("lounge",))
+    body = client.get(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"}).json()
+    assert body["status"] == "none"
+    assert [(s["room"], s["kind"]) for s in body["sources"]] == [("hall", "reveal"), ("lounge", "walkthrough")]
+
+
+def test_a_tour_needs_designs_in_two_rooms(make_client, tmp_path):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = tour_plan(client, tmp_path, rooms=("lounge",))
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"})
+    assert res.status_code == 409 and accounts.balance("u1") == before
+
+
+def test_making_a_tour_is_free_is_reused_and_is_private(make_client, tmp_path, monkeypatch):
+    import app.floorplans as fp
+
+    calls = []
+
+    def fake_render(layout, stops, title, subtitle, footer):
+        calls.append([(s.room_id, s.kind) for s in stops])
+        return b"\x00\x00\x00\x18ftypmp42tour"
+
+    monkeypatch.setattr(fp, "render_tour", fake_render)
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = tour_plan(client, tmp_path, walkthrough_in=("hall",))
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"})
+    assert res.status_code == 202
+    status = client.get(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"}).json()
+    assert status["status"] == "done" and status["video_url"].endswith("/tour.mp4")
+    assert calls == [[("hall", "walkthrough"), ("lounge", "reveal")]]
+    assert (tmp_path / "floorplans" / plan_id / "tour.mp4").read_bytes().endswith(b"tour")
+    assert accounts.balance("u1") == before
+
+    client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"})
+    assert len(calls) == 1                                          # reused
+    client.post(f"/floorplans/{plan_id}/tour?refresh=true", headers={"x-user": "u1"})
+    assert len(calls) == 2
+
+    assert client.get(f"/floorplans/{plan_id}/tour", headers={"x-user": "someone-else"}).status_code == 404
+    assert client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "someone-else"}).status_code == 404
+
+
+def test_a_tour_that_fails_to_render_says_so(make_client, tmp_path, monkeypatch):
+    import app.floorplans as fp
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("ffmpeg exploded")
+
+    monkeypatch.setattr(fp, "render_tour", broken)
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = tour_plan(client, tmp_path)
+    client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"})
+    status = client.get(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"}).json()
+    assert status["status"] == "failed" and "ffmpeg exploded" not in status["error"]
+
+
+def test_a_real_tour_renders_from_the_plan(make_client, tmp_path):
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = tour_plan(client, tmp_path)
+    client.post(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"})
+    status = client.get(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"}).json()
+    assert status["status"] == "done", status
+    assert (tmp_path / "floorplans" / plan_id / "tour.mp4").read_bytes()[4:8] == b"ftyp"

@@ -676,6 +676,19 @@ input {
   cursor: default;
 }
 
+.chip[aria-pressed="true"] {
+  border-color: var(--brass);
+  color: var(--paper);
+  background: rgba(165, 127, 53, 0.18);
+}
+
+.walk__lengths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
 .refine__help {
   margin: 0;
   color: #b9c3c4;

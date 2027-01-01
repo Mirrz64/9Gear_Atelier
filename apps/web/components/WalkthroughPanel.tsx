@@ -17,9 +17,16 @@ type Props = {
   fileStem: string;
   disabled?: boolean;
   cost?: number;
+  lengths?: { seconds: number; cost: number }[];
+  defaultSeconds?: number;
 };
 
-export function WalkthroughPanel({ designId, fileStem, disabled, cost }: Props) {
+export function WalkthroughPanel({ designId, fileStem, disabled, cost: fullCost, lengths, defaultSeconds }: Props) {
+  const [seconds, setSeconds] = useState<number | undefined>(defaultSeconds);
+  useEffect(() => {
+    setSeconds((current) => current ?? defaultSeconds);
+  }, [defaultSeconds]);
+  const cost = lengths?.find((l) => l.seconds === seconds)?.cost ?? fullCost;
   const [state, setState] = useState<WalkthroughStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -63,7 +70,7 @@ export function WalkthroughPanel({ designId, fileStem, disabled, cost }: Props) 
     setConfirming(false);
     setError(null);
     try {
-      setState(await startWalkthrough(designId, refresh));
+      setState(await startWalkthrough(designId, refresh, seconds));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "The walkthrough could not be started.");
     }
@@ -77,6 +84,24 @@ export function WalkthroughPanel({ designId, fileStem, disabled, cost }: Props) 
       setError(err instanceof ApiError ? err.message : "The video could not be downloaded.");
     }
   }
+
+
+  const lengthPicker = lengths && lengths.length > 1 && (
+    <div className="walk__lengths" role="group" aria-label="Video length">
+      {lengths.map((l) => (
+        <button
+          key={l.seconds}
+          type="button"
+          className="chip"
+          aria-pressed={seconds === l.seconds}
+          disabled={disabled}
+          onClick={() => setSeconds(l.seconds)}
+        >
+          {l.seconds} seconds · {l.cost} credits
+        </button>
+      ))}
+    </div>
+  );
 
   const minutes = Math.floor(elapsed / 60);
   const clock = `${minutes}:${String(elapsed % 60).padStart(2, "0")}`;
@@ -98,12 +123,13 @@ export function WalkthroughPanel({ designId, fileStem, disabled, cost }: Props) 
             loop
             preload="metadata"
           />
+          {lengthPicker}
           <div className="decor__buttons">
             <button type="button" className="chip" onClick={download}>
               Download video
             </button>
             <button type="button" className="chip" disabled={disabled} onClick={() => start(true)}>
-              Make another take{cost ? ` (${cost} credits)` : ""}
+              Make another take{cost ? ` (${cost} credits${seconds ? `, ${seconds}s` : ""})` : ""}
             </button>
           </div>
           <p className="decor__note">
@@ -121,6 +147,7 @@ export function WalkthroughPanel({ designId, fileStem, disabled, cost }: Props) 
             The video is made from this exact version, so finish any changes first. It takes 1 to 3 minutes
             {cost ? ` and uses ${cost} credits` : ""}. If it fails, the credits come back to you.
           </p>
+          {lengthPicker}
           <div className="decor__buttons">
             <button type="button" className="decor__action" disabled={disabled} onClick={() => start()}>
               Yes, request walkthrough
@@ -137,6 +164,7 @@ export function WalkthroughPanel({ designId, fileStem, disabled, cost }: Props) 
               ? state.error ?? "The last attempt didn't work."
               : "Happy with this design? Request a short video that moves through the space, ready to send to a client."}
           </p>
+          {lengthPicker}
           <button
             type="button"
             className="decor__action"

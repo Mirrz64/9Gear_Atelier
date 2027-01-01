@@ -16,13 +16,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
 from atelier_engine import (
     AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidQuote, InvalidPalette, InvalidRoomType, ModelRouter,
     InvalidVariations, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout,
     check_room, check_variations, clean_layout, door_openings, parse_extras, InvalidExtras, plan_event_room, EVENT_ARRANGEMENTS, draft_quote, finalise_quote, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
+    TOUR_MAX_STOPS, TourError, TourStop, render_tour,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -422,6 +423,113 @@ def build_router(
         body["attempts"] = result.attempts
         body["room"] = room_id
         return body
+
+    # ---------- a tour video of the whole plan ----------
+
+    TOUR_STALE_SECONDS = 15 * 60
+
+    def _tour_path(plan_id: str) -> Path:
+        return plans_dir / plan_id / "tour.json"
+
+    def _tour_write(plan_id: str, **status) -> dict:
+        body = {"plan_id": plan_id, "updated_at": time.time(), **status}
+        _tour_path(plan_id).write_text(json.dumps(body, indent=2), encoding="utf-8")
+        return body
+
+    def _tour_status(plan_id: str) -> dict:
+        path = _tour_path(plan_id)
+        if not path.exists():
+            return {"plan_id": plan_id, "status": "none"}
+        body = json.loads(path.read_text(encoding="utf-8"))
+        if body.get("status") in {"queued", "running"} and time.time() - body.get("updated_at", 0) > TOUR_STALE_SECONDS:
+            body = _tour_write(plan_id, status="failed", error="The tour took too long. Try again.")
+        if body.get("status") == "done":
+            body["video_url"] = f"/files/floorplans/{plan_id}/tour.mp4"
+        return body
+
+    def _tour_sources(record: dict) -> list[dict]:
+        """One entry per room that has a design: its walkthrough if one was made, else the latest design
+        as a before/after reveal. Rooms in plan order; rooms with no design are left out."""
+        layout = clean_layout(record["layout"])
+        out: list[dict] = []
+        for room in layout.rooms:
+            def usable(d: dict) -> bool:
+                folder = Path(storage_dir) / d["id"]
+                return (folder / "walkthrough.mp4").exists() or (
+                    (folder / "design.png").exists() and (folder / "original.png").exists()
+                )
+
+            designs = [
+                d for photo in record.get("photos", []) if photo["room"] == room.id for d in photo.get("designs", [])
+                if usable(d)
+            ]
+            if not designs:
+                continue
+            designs.sort(key=lambda d: d.get("created_at") or 0)
+            walked = next((d for d in reversed(designs) if (Path(storage_dir) / d["id"] / "walkthrough.mp4").exists()), None)
+            chosen = walked or designs[-1]
+            out.append({
+                "room": room.id, "name": room.name, "design_id": chosen["id"],
+                "kind": "walkthrough" if walked else "reveal",
+            })
+        return out
+
+    def _run_tour(plan_id: str, record: dict, sources: list[dict], title: str, subtitle: str, footer: str) -> None:
+        _tour_write(plan_id, status="running", stops=sources)
+        try:
+            layout = clean_layout(record["layout"])
+            stops = []
+            for src in sources:
+                folder = Path(storage_dir) / src["design_id"]
+                if src["kind"] == "walkthrough":
+                    stops.append(TourStop(src["room"], src["name"], clip=(folder / "walkthrough.mp4").read_bytes()))
+                else:
+                    original = folder / "original.png"
+                    stops.append(TourStop(
+                        src["room"], src["name"],
+                        before=load_image(original.read_bytes(), max_side=1600),
+                        after=load_image((folder / "design.png").read_bytes(), max_side=1600),
+                    ))
+            data = render_tour(layout, stops, title, subtitle, footer)
+            (plans_dir / plan_id / "tour.mp4").write_bytes(data)
+            _tour_write(plan_id, status="done", stops=sources)
+        except Exception as exc:  # report every failure to the user, keep details in the log
+            import logging
+
+            logging.getLogger("atelier").exception("Tour failed for %s: %s", plan_id, exc)
+            _tour_write(plan_id, status="failed", stops=sources, error="The tour video could not be made. Please try again.")
+
+    @router.get("/{plan_id}/tour")
+    def tour_status(plan_id: str, user=Depends(signed_in)):
+        """What a tour would contain right now, and the state of the last one."""
+        record = _load_owned(plan_id, user)
+        return {**_tour_status(plan_id), "sources": _tour_sources(record), "max_rooms": TOUR_MAX_STOPS}
+
+    @router.post("/{plan_id}/tour", status_code=202)
+    async def make_tour(
+        plan_id: str, background: BackgroundTasks, refresh: bool = False, user=Depends(signed_in)
+    ):
+        """Join the rooms' walkthroughs (or before/after reveals) into one video with the plan beside it.
+        Free, because it only joins pictures and clips that already exist. Poll GET until done or failed."""
+        record = _load_owned(plan_id, user)
+        current = _tour_status(plan_id)
+        if current["status"] in {"queued", "running"}:
+            return current
+        if current["status"] == "done" and not refresh:
+            return current
+        sources = _tour_sources(record)
+        if len(sources) < 2:
+            raise HTTPException(409, "Design at least two rooms first. A tour needs a design in each room it shows.")
+        if len(sources) > TOUR_MAX_STOPS:
+            raise HTTPException(400, f"A tour can hold {TOUR_MAX_STOPS} rooms. This plan has {len(sources)} with designs.")
+        studio = studio_for(user.id) if studio_for is not None else None
+        brand = studio.business_name if studio and studio.business_name != "Your studio" else ""
+        footer = f"{brand}  ·  Made with 9Gear Atelier" if brand else "Made with 9Gear Atelier"
+        status = _tour_write(plan_id, status="queued", stops=sources)
+        background.add_task(
+            _run_tour, plan_id, record, sources, record.get("name") or "Home tour", brand or "Room tour", footer
+        )
+        return status
 
     # ---------- a quote for the furniture on the plan ----------
 

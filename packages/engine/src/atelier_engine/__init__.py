@@ -75,3 +75,7 @@ __all__ += ["EVENT_ARRANGEMENTS", "EventPlan", "plan_event_room"]
 from .extras import EXTRAS, InvalidExtras, list_extras, parse_extras  # noqa: E402
 
 __all__ += ["EXTRAS", "InvalidExtras", "list_extras", "parse_extras"]
+
+from .tour import MAX_STOPS as TOUR_MAX_STOPS, TourError, TourStop, render_tour  # noqa: E402
+
+__all__ += ["TOUR_MAX_STOPS", "TourError", "TourStop", "render_tour"]

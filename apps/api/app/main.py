@@ -269,6 +269,7 @@ def health():
 @app.get("/me")
 def me(user: User = Depends(signed_in)):
     return {"id": user.own_id, "email": user.email, "credits": accounts.balance(user.id), "costs": accounts.COSTS,
+            "walkthrough": accounts.walkthrough_options(),
             "team_role": "member" if user.member_id else ("owner" if accounts.team_of(user.id)["members"] else "none")}
 
 
@@ -801,11 +802,13 @@ def _read_status(design_id: str) -> dict:
     return body
 
 
-def _run_walkthrough(design_id: str, record: dict, provider: VideoProvider, user_id: str = "", cost: int = 0) -> None:
-    _write_status(design_id, status="running")
+def _run_walkthrough(
+    design_id: str, record: dict, provider: VideoProvider, user_id: str = "", cost: int = 0, seconds: int | None = None
+) -> None:
+    _write_status(design_id, status="running", clip_seconds=seconds)
     try:
         image = load_image((STORAGE_DIR / design_id / "design.png").read_bytes())
-        result = make_walkthrough(image, record["mode"], record["room"], provider)
+        result = make_walkthrough(image, record["mode"], record["room"], provider, seconds)
         (STORAGE_DIR / design_id / "walkthrough.mp4").write_bytes(result.video)
         _write_status(
             design_id,
@@ -813,13 +816,14 @@ def _run_walkthrough(design_id: str, record: dict, provider: VideoProvider, user
             video_url=f"/files/{design_id}/walkthrough.mp4",
             provider=result.provider,
             seconds=result.seconds,
+            clip_seconds=seconds,
         )
     except Exception as exc:  # report every failure to the user, keep details in the log
         log.exception("Walkthrough failed for %s: %s", design_id, exc)
         if user_id and cost:
             accounts.credit(user_id, cost, "refund", design_id)
         _write_status(
-            design_id, status="failed",
+            design_id, status="failed", clip_seconds=seconds,
             error="The walkthrough could not be made. Your credits have been refunded. Please try again.",
         )
 
@@ -829,20 +833,27 @@ def start_walkthrough(
     design_id: str,
     background: BackgroundTasks,
     refresh: bool = False,
+    seconds: int | None = None,
     provider: VideoProvider = Depends(get_video_provider),
     user: User = Depends(signed_in),
 ):
-    """Start a walkthrough video. Poll GET on the same path until status is done or failed."""
+    """Start a walkthrough video. Poll GET on the same path until status is done or failed.
+    `seconds` picks the clip length from the allowed options; the price scales with it."""
+    if seconds is None:
+        seconds = accounts.WALKTHROUGH_DEFAULT_SECONDS
+    if seconds not in accounts.WALKTHROUGH_SECONDS:
+        allowed = ", ".join(str(s) for s in accounts.WALKTHROUGH_SECONDS)
+        raise HTTPException(422, f"Choose a length of {allowed} seconds.")
     record = _load_owned(design_id, user)
     current = _read_status(design_id)
     if current["status"] in {"queued", "running"}:
         return current
     if current["status"] == "done" and not refresh:
         return current
-    cost = accounts.COSTS["walkthrough"]
+    cost = accounts.walkthrough_cost(seconds)
     _charge(user, cost, "walkthrough", design_id)
-    status = _write_status(design_id, status="queued")
-    background.add_task(_run_walkthrough, design_id, record, provider, user.id, cost)
+    status = _write_status(design_id, status="queued", clip_seconds=seconds)
+    background.add_task(_run_walkthrough, design_id, record, provider, user.id, cost, seconds)
     return status
 
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CompareSlider } from "@/components/CompareSlider";
 import { ModeToggle } from "@/components/ModeToggle";
+import { TourPanel } from "@/components/TourPanel";
 import { ApiError, fileUrl, getStyles, MAX_UPLOAD_MB, type Mode, type StyleLibrary } from "@/lib/api";
 import {
   deleteRoomPhoto, designRoomPhoto,
@@ -244,6 +245,8 @@ export function RoomsPanel({ plan, dirty = false, onPlan, onPlaced }: Props) {
           </section>
         );
       })}
+
+      <TourPanel plan={plan} />
 
       {orphans.length > 0 && (
         <section className={styles.roomCard} aria-label="Photos without a room">
