@@ -10,7 +10,9 @@ share one origin, so a room drawn above another lines up with it in 3D. See docs
 
 from __future__ import annotations
 
+import copy
 import json
+import math
 import re
 from dataclasses import asdict, dataclass, field
 
@@ -132,6 +134,7 @@ Return JSON only, in exactly this shape:
   "floors": ["Ground floor", "First floor"],
   "rooms": [
     {{"id": "lounge", "name": "Lounge", "floor": 0, "kind": "living",
+      "box": [412, 530, 655, 940],
       "x": 3.9, "z": 2.5, "w": 4.06, "d": 4.82, "dims_label": "4.82m x 4.06m"}}
   ],
   "doors": [{{"a": "hall", "b": "lounge"}}, {{"a": "hall", "b": "outside"}}],
@@ -139,12 +142,18 @@ Return JSON only, in exactly this shape:
 }}
 
 Rules:
+- "box" is where the room is on the IMAGE: [left, top, right, bottom], each a number from 0 to 1000 measured
+  as a fraction of the image's width (left, right) or height (top, bottom). Draw it around the room's inside
+  walls. Measure boxes carefully from the picture: positions are worked out from them, so a room that sits
+  below another must have a box below it, and rooms that share a wall must have boxes that touch. If the
+  image shows several floors side by side, each room's box is still on the whole image.
 - Units are metres. x runs left to right and z runs top to bottom, as the plan is drawn.
 - All floors share one origin (0, 0): the top-left corner of the ground floor's outline. Place every
   upper-floor room where it sits over the floor below, so stacked rooms have matching x and z.
 - "floor" is the index into "floors", lowest floor first. List every floor shown.
 - Every room is a rectangle: x and z are its top-left corner, w its width along x, d its depth along z.
   Approximate an L-shaped room by its main rectangle.
+- "x" and "z" may be rough when a box is given. "w" and "d" come from the printed measurements.
 - Use the printed measurements for sizes. Printed labels may list width or depth first, so match
   each number to the room's proportions in the drawing. Use the drawing to estimate sizes that are
   not printed, keeping walls that rooms share in the same place so neighbouring rooms touch.
@@ -374,6 +383,99 @@ def clean_layout(data) -> Layout:
     )
 
 
+MIN_BOX = 5            # a box smaller than 0.5% of the image is not a room
+SNAP_TOL = 0.25        # metres: wall edges closer than this are treated as the same wall
+
+
+def _box(entry: dict) -> tuple[float, float, float, float] | None:
+    raw = entry.get("box")
+    if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+        return None
+    nums = [_number(v) for v in raw]
+    if any(n is None for n in nums):
+        return None
+    x0, y0, x1, y1 = nums
+    if x1 - x0 < MIN_BOX or y1 - y0 < MIN_BOX:
+        return None
+    return x0, y0, x1, y1
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def _snap_edges(entries: list[dict]) -> None:
+    """Pull wall edges that are nearly level onto one line, so rooms that share a wall really touch."""
+    for lo_key, size_key in (("x", "w"), ("z", "d")):
+        values = sorted({e[lo_key] for e in entries} | {round(e[lo_key] + e[size_key], 4) for e in entries})
+        target: dict[float, float] = {}
+        cluster: list[float] = []
+        for v in values + [float("inf")]:
+            if cluster and v - cluster[0] > SNAP_TOL:
+                mean = sum(cluster) / len(cluster)
+                target.update({c: mean for c in cluster})
+                cluster = []
+            cluster.append(v)
+        for e in entries:
+            lo, hi = target.get(e[lo_key], e[lo_key]), target.get(round(e[lo_key] + e[size_key], 4), e[lo_key] + e[size_key])
+            if hi - lo >= MIN_SIDE:
+                e[lo_key], e[size_key] = round(lo, 2), round(hi - lo, 2)
+
+
+def _place_from_boxes(data: dict) -> dict:
+    """Models are poor at giving positions in metres but decent at drawing a box around a room on the picture.
+    When rooms come with boxes, work out where they sit from the boxes instead: the scale comes from the
+    printed sizes, each floor starts at 0, 0 and nearly-level walls are snapped together."""
+    data = copy.deepcopy(data)
+    rooms = data.get("rooms")
+    if not isinstance(rooms, list):
+        return data
+    by_floor: dict[int, list[tuple[dict, tuple[float, float, float, float]]]] = {}
+    for entry in rooms:
+        box = _box(entry) if isinstance(entry, dict) else None
+        if box is None:
+            continue
+        floor = _number(entry.get("floor"))
+        by_floor.setdefault(int(floor) if floor is not None else 0, []).append((entry, box))
+
+    placed = False
+    for items in by_floor.values():
+        if len(items) < 2:
+            continue
+        sizes: dict[int, tuple[float, float]] = {}
+        printed: list[float] = []
+        every: list[float] = []
+        for entry, (x0, y0, x1, y1) in items:
+            bw, bh = x1 - x0, y1 - y0
+            w, d = _number(entry.get("w")), _number(entry.get("d"))
+            if not w or not d or w <= 0 or d <= 0:
+                continue
+            if abs(math.log((w / d) / (bw / bh))) > abs(math.log((d / w) / (bw / bh))):
+                w, d = d, w  # a printed pair can be listed depth first: keep the way that fits the box's shape
+            sizes[id(entry)] = (w, d)
+            every += [w / bw, d / bh]
+            if entry.get("dims_label"):
+                printed += [w / bw, d / bh]
+        ratios = printed or every
+        if not ratios:
+            continue
+        scale = _median(ratios)
+        left, top = min(b[0] for _, b in items), min(b[1] for _, b in items)
+        placed_entries = []
+        for entry, (x0, y0, x1, y1) in items:
+            w, d = sizes[id(entry)] if entry.get("dims_label") and id(entry) in sizes else ((x1 - x0) * scale, (y1 - y0) * scale)
+            entry.update(x=round((x0 - left) * scale, 2), z=round((y0 - top) * scale, 2), w=round(w, 2), d=round(d, 2))
+            placed_entries.append(entry)
+        _snap_edges(placed_entries)
+        placed = True
+    if placed:
+        note = "Rooms were placed from their outlines on the picture. Check upper floors sit over the rooms below."
+        data["notes"] = f"{_text(data.get('notes'), 300)} {note}".strip()
+    return data
+
+
 def _start_at_origin(layout: Layout) -> Layout:
     """Models sometimes measure from the edge of the image, so move the whole plan to start at 0, 0.
 
@@ -394,6 +496,8 @@ def parse_floorplan(raw) -> Layout:
             raise FloorplanError("The floor plan came back in an unreadable format.") from exc
     else:
         data = raw
+    if isinstance(data, dict):
+        data = _place_from_boxes(data)
     return _start_at_origin(clean_layout(data))
 
 

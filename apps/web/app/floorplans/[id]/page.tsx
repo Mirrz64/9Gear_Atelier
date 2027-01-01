@@ -131,7 +131,7 @@ function Plan({ id }: { id: string }) {
                   Check each room against the plan. Sizes are in metres, measured from the top-left corner of each
                   floor. The 3D view updates as you edit.
                 </p>
-                <FloorplanEditor layout={layout} onChange={edit} selectedId={selected} onSelect={setSelected} />
+                <FloorplanEditor layout={layout} onChange={edit} selectedId={selected} onSelect={setSelected} planImage={fileUrl(plan.image_url)} />
               </div>
             </div>
           ) : tab === "3d" ? (

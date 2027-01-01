@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PlanCanvas, type Underlay } from "@/components/PlanCanvas";
 import styles from "@/app/floorplans/floorplans.module.css";
 import {
   findIssues,
@@ -18,6 +19,8 @@ type Props = {
   onChange: (layout: Layout) => void;
   selectedId: string | null;
   onSelect: (roomId: string | null) => void;
+  /** The uploaded plan, shown underneath the rooms so they can be traced. */
+  planImage?: string | null;
 };
 
 /** A number box that lets people type freely ("4.", "") and only commits real numbers. */
@@ -54,56 +57,20 @@ function NumberField({
   );
 }
 
-function FloorPreview({
-  rooms,
-  selectedId,
-  onSelect,
-}: {
-  rooms: Room[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-}) {
-  if (!rooms.length) return <p className="muted">No rooms on this floor yet.</p>;
-  const minX = Math.min(...rooms.map((r) => r.x));
-  const minZ = Math.min(...rooms.map((r) => r.z));
-  const maxX = Math.max(...rooms.map((r) => r.x + r.w));
-  const maxZ = Math.max(...rooms.map((r) => r.z + r.d));
-  const pad = 0.3;
-  return (
-    <svg
-      className={styles.preview}
-      viewBox={`${minX - pad} ${minZ - pad} ${maxX - minX + pad * 2} ${maxZ - minZ + pad * 2}`}
-      role="img"
-      aria-label="Top-down preview of this floor"
-    >
-      {rooms.map((r) => {
-        const selected = r.id === selectedId;
-        return (
-          <g key={r.id} onClick={() => onSelect(r.id)} className={styles.previewRoom}>
-            <rect
-              x={r.x}
-              y={r.z}
-              width={r.w}
-              height={r.d}
-              fill={KIND_COLOURS[r.kind]}
-              fillOpacity={0.85}
-              stroke={selected ? "var(--brass)" : "var(--ink)"}
-              strokeWidth={selected ? 0.12 : 0.05}
-            />
-            {r.w * r.d > 2 && (
-              <text x={r.x + r.w / 2} y={r.z + r.d / 2} fontSize={Math.min(0.32, r.w / 6)} textAnchor="middle" dominantBaseline="middle">
-                {r.name}
-              </text>
-            )}
-          </g>
-        );
-      })}
-    </svg>
-  );
+/** Turning the picture on puts it roughly under the rooms, at a width the person can then adjust. */
+function startUnderlay(u: Underlay, rooms: Room[], show: boolean): Underlay {
+  if (!show || u.show) return { ...u, show };
+  if (!rooms.length) return { ...u, show, x: 0, z: 0, w: 12 };
+  const x0 = Math.min(...rooms.map((r) => r.x));
+  const z0 = Math.min(...rooms.map((r) => r.z));
+  const x1 = Math.max(...rooms.map((r) => r.x + r.w));
+  return { ...u, show, x: Math.round(x0 * 100) / 100, z: Math.round(z0 * 100) / 100, w: Math.round((x1 - x0) * 1.2 * 100) / 100 };
 }
 
-export function FloorplanEditor({ layout, onChange, selectedId, onSelect }: Props) {
+export function FloorplanEditor({ layout, onChange, selectedId, onSelect, planImage = null }: Props) {
   const [floor, setFloor] = useState(0);
+  const [wholePicture, setWholePicture] = useState(false);
+  const [underlay, setUnderlay] = useState<Underlay>({ show: false, opacity: 0.5, mode: "rooms", x: 0, z: 0, w: 10 });
   const rooms = layout.rooms.filter((r) => r.floor === floor);
   const issues = findIssues(layout);
 
@@ -147,7 +114,63 @@ export function FloorplanEditor({ layout, onChange, selectedId, onSelect }: Prop
         </div>
       )}
 
-      <FloorPreview rooms={rooms} selectedId={selectedId} onSelect={onSelect} />
+      {rooms.length === 0 && <p className="muted">No rooms on this floor yet. Use Add a room below.</p>}
+      <PlanCanvas
+        rooms={rooms}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onChange={(id, patch) => update(id, patch)}
+        imageUrl={planImage}
+        underlay={underlay}
+        onUnderlay={setUnderlay}
+        wholePicture={wholePicture}
+      />
+      <p className="muted">
+        Drag a room to move it and drag the square handles to resize it. Edges jump onto neighbouring rooms so walls line up.
+        Select a room and use the arrow keys to nudge it.
+      </p>
+
+      {planImage && (
+        <fieldset className={styles.underlay}>
+          <legend>Trace over your plan</legend>
+          <label className={styles.check}>
+            <input type="checkbox" checked={underlay.show} onChange={(e) => setUnderlay(startUnderlay(underlay, rooms, e.target.checked))} />
+            Show my plan picture underneath
+          </label>
+          {underlay.show && (
+            <>
+              <div className={styles.seg} role="group" aria-label="What dragging does">
+                <button type="button" aria-pressed={underlay.mode === "rooms"} onClick={() => setUnderlay({ ...underlay, mode: "rooms" })}>
+                  Move rooms
+                </button>
+                <button type="button" aria-pressed={underlay.mode === "picture"} onClick={() => setUnderlay({ ...underlay, mode: "picture" })}>
+                  Move picture
+                </button>
+              </div>
+              <label className={styles.ceiling}>
+                Picture width (m)
+                <NumberField label="Picture width, metres" value={underlay.w} min={1} max={200} onCommit={(w) => setUnderlay({ ...underlay, w })} />
+              </label>
+              <label className={styles.ceiling}>
+                See-through
+                <input
+                  type="range" min={0.1} max={1} step={0.05} value={underlay.opacity}
+                  aria-label="How visible the plan picture is"
+                  onChange={(e) => setUnderlay({ ...underlay, opacity: Number(e.target.value) })}
+                />
+              </label>
+              <label className={styles.check}>
+                <input type="checkbox" checked={wholePicture} onChange={(e) => setWholePicture(e.target.checked)} />
+                Zoom out to the whole picture
+              </label>
+              <p className="muted">
+                Pick Move picture and drag it until the plan sits under your rooms, and change the width until the printed
+                sizes match. Then switch back to Move rooms and drag each room onto its place in the picture.
+              </p>
+            </>
+          )}
+        </fieldset>
+      )}
 
       {issues.length > 0 && (
         <div className={styles.issues} role="status">

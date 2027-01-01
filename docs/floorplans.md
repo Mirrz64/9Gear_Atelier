@@ -108,3 +108,15 @@ a new one in the middle of the room. Edits are unsaved until Confirm layout is p
 `POST /floorplans/{id}/rooms/{room_id}/check` takes `{"layout": ...}` and returns the layout problems for that
 room plus where its doors and windows are. It is free and saves nothing; the page calls it a moment after each
 change so pieces with a problem get a red outline.
+
+## Reading plans by boxes, and tracing by hand
+
+AI models are poor at giving room positions in metres but decent at drawing a box around a room on the picture.
+The reader now asks for a `box` per room ([left, top, right, bottom], 0 to 1000 across the image). When a floor
+has two or more boxes, `_place_from_boxes` works out positions from them: the scale is the median of printed size
+divided by box size, each floor starts at 0, 0, and wall edges within 25 cm are snapped onto one line so neighbours
+touch. Rooms without boxes keep the model's own x and z.
+
+In the Check layout tab the room preview is now a canvas: drag a room to move it, drag the square handles to
+resize it, arrow keys nudge. "Trace over your plan" shows the uploaded picture under the rooms (move it, set its
+width, change how see-through it is).
