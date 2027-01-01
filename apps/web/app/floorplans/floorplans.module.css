@@ -439,3 +439,57 @@
   align-items: center;
   gap: 8px;
 }
+
+/* Rooms tab: photos linked to plan rooms, and the designs made from them */
+.roomsPanel {
+  display: grid;
+  gap: 16px;
+}
+
+.roomCard {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.roomCard h3 {
+  margin: 0;
+}
+
+.photoGrid,
+.designGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photoCard {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.photoThumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--line);
+}
+
+.photoActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.designGrid {
+  grid-template-columns: 1fr;
+}

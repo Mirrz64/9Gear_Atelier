@@ -60,6 +60,7 @@ def generate_designs(
     count: int = 2,
     palette: str | None = "auto",
     colours: str | list[str] | None = None,
+    context: str = "",
 ) -> DesignBatch:
     """Make `count` different options in parallel. Partial success still returns what worked."""
     room = validate_request(mode, style, room_type)
@@ -69,6 +70,8 @@ def generate_designs(
 
     def one(variant: int) -> DesignResult:
         prompt = build_prompt(mode, style, room, colour_line, variant)
+        if context:
+            prompt = f"{prompt}\n{context}"
         result = router.edit(original, prompt)
         return DesignResult(
             original=original,

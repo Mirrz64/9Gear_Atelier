@@ -7,6 +7,7 @@ import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
 import { FloorplanEditor } from "@/components/FloorplanEditor";
 import { FurnishPanel } from "@/components/FurnishPanel";
+import { RoomsPanel } from "@/components/RoomsPanel";
 import { FloorplanViewer } from "@/components/FloorplanViewer";
 import { ApiError, fileUrl } from "@/lib/api";
 import { deleteFloorplan, getFloorplan, saveFloorplan, type FloorPlan, type Layout } from "@/lib/floorplans";
@@ -16,7 +17,7 @@ function Plan({ id }: { id: string }) {
   const router = useRouter();
   const [plan, setPlan] = useState<FloorPlan | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
-  const [tab, setTab] = useState<"check" | "3d" | "furnish">("check");
+  const [tab, setTab] = useState<"check" | "3d" | "furnish" | "rooms">("check");
   const [selected, setSelected] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -117,6 +118,9 @@ function Plan({ id }: { id: string }) {
             <button type="button" role="tab" aria-selected={tab === "furnish"} aria-pressed={tab === "furnish"} onClick={() => setTab("furnish")}>
               Furnish
             </button>
+            <button type="button" role="tab" aria-selected={tab === "rooms"} aria-pressed={tab === "rooms"} onClick={() => setTab("rooms")}>
+              Rooms
+            </button>
           </div>
 
           {tab === "check" ? (
@@ -136,6 +140,8 @@ function Plan({ id }: { id: string }) {
             </div>
           ) : tab === "3d" ? (
             <FloorplanViewer layout={layout} selectedId={selected} onSelect={setSelected} />
+          ) : tab === "rooms" ? (
+            <RoomsPanel plan={plan} dirty={dirty} onPlan={setPlan} />
           ) : (
             <FurnishPanel
               plan={plan}

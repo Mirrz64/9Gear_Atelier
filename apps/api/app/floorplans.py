@@ -21,8 +21,8 @@ from fastapi.concurrency import run_in_threadpool
 
 from atelier_engine import (
     AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidPalette, InvalidRoomType, ModelRouter,
-    NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout, check_room, clean_layout,
-    door_spots, furnish_room, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
+    InvalidVariations, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout,
+    check_room, check_variations, clean_layout, door_spots, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -36,6 +36,28 @@ TOPDOWN_KEY = "topdown_render"
 accounts.COSTS.setdefault(TOPDOWN_KEY, int(os.getenv("ATELIER_CREDITS_TOPDOWN", "2")))
 
 MAX_UPLOAD = 15 * 1024 * 1024
+MAX_PHOTOS = 60
+DESIGN_KEY = "design_option"
+_ROOM_PHRASE = {
+    "living": "living room", "bedroom": "bedroom", "kitchen": "kitchen", "bathroom": "bathroom",
+    "circulation": "hallway", "storage": "storage room", "garage": "garage", "outdoor": "outdoor space",
+}
+
+
+def room_phrase(room) -> str:
+    """What to call a plan room in a design prompt: its own name when that is plain words ("Kitchen Diner"),
+    otherwise a phrase for its kind."""
+    name = re.sub(r"[^A-Za-z '\-]+", " ", room.name or "")
+    name = re.sub(r"\s+", " ", name).strip()
+    return name[:40] if len(name) >= 3 else _ROOM_PHRASE.get(room.kind, "room")
+
+
+def room_context(room) -> str:
+    return (
+        f"This photo shows the {room.name or 'room'} of a home, which measures about {room.w:.1f} m by {room.d:.1f} m. "
+        "Keep the room's walls, windows, doors, floor area and the camera angle exactly as in the photo, and "
+        "furnish and style the room to fit that size."
+    )
 _ID = re.compile(r"^[a-f0-9]{32}$")
 
 
@@ -71,6 +93,7 @@ def build_router(
     storage_dir: Path,
     analyst_dependency: Callable = get_plan_analyst,
     router_dependency: Callable = get_image_router,
+    save_design: Callable | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/floorplans", tags=["floor plans"])
     plans_dir = Path(storage_dir) / "floorplans"
@@ -85,6 +108,9 @@ def build_router(
     def _public(record: dict) -> dict:
         body = {k: v for k, v in record.items() if k != "owner_id"}
         body["image_url"] = f"/files/floorplans/{record['id']}/plan.png"
+        body["photos"] = [
+            {**p, "url": f"/files/floorplans/{record['id']}/photo-{p['id']}.png"} for p in record.get("photos", [])
+        ]
         return body
 
     def _load_owned(plan_id: str, user) -> dict:
@@ -215,6 +241,104 @@ def build_router(
         body["issues"] = [vars(i) for i in check_layout(result.layout) if i.piece is None
                           or any(f.id == i.piece and f.room == room_id for f in result.layout.furniture)]
         body["attempts"] = result.attempts
+        return body
+
+    def _photo(record: dict, photo_id: str) -> dict:
+        for p in record.get("photos", []):
+            if p["id"] == photo_id:
+                return p
+        raise HTTPException(404, "Photo not found in this plan.")
+
+    @router.post("/{plan_id}/rooms/{room_id}/photos", status_code=201)
+    async def add_photo(
+        plan_id: str,
+        room_id: str,
+        image: UploadFile = File(..., description="A photo of this room"),
+        user=Depends(signed_in),
+    ):
+        """Attach a photo to one of the plan's rooms. Free. Returns the whole plan."""
+        record = _load_owned(plan_id, user)
+        _room_of(clean_layout(record["layout"]), room_id)
+        if len(record.get("photos", [])) >= MAX_PHOTOS:
+            raise HTTPException(400, f"A plan can hold {MAX_PHOTOS} room photos. Remove some first.")
+        data = await image.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, f"Image is larger than {MAX_UPLOAD // (1024 * 1024)} MB")
+        try:
+            photo_image = load_image(data)
+        except InvalidImage as exc:
+            raise HTTPException(422, str(exc)) from exc
+        photo_id = uuid.uuid4().hex
+        photo_image.convert("RGB").save(plans_dir / plan_id / f"photo-{photo_id}.png", format="PNG")
+        record.setdefault("photos", []).append(
+            {"id": photo_id, "room": room_id, "created_at": time.time(), "designs": []}
+        )
+        _write(record)
+        return _public(record)
+
+    @router.delete("/{plan_id}/photos/{photo_id}")
+    async def remove_photo(plan_id: str, photo_id: str, user=Depends(signed_in)):
+        record = _load_owned(plan_id, user)
+        _photo(record, photo_id)
+        record["photos"] = [p for p in record["photos"] if p["id"] != photo_id]
+        (plans_dir / plan_id / f"photo-{photo_id}.png").unlink(missing_ok=True)
+        _write(record)
+        return _public(record)
+
+    @router.post("/{plan_id}/photos/{photo_id}/design")
+    async def design_photo(
+        plan_id: str,
+        photo_id: str,
+        data: dict = Body(...),
+        image_router: ModelRouter = Depends(router_dependency),
+        user=Depends(signed_in),
+    ):
+        """Design the room in a photo, using what the plan knows about the room (its type and size).
+        Options are saved as normal designs (so they show in Projects) and linked to the photo here."""
+        if save_design is None:
+            raise HTTPException(503, "Designing from a plan is not set up on this server.")
+        record = _load_owned(plan_id, user)
+        photo = _photo(record, photo_id)
+        layout = clean_layout(record["layout"])
+        room = next((r for r in layout.rooms if r.id == photo["room"]), None)
+        if room is None:
+            raise HTTPException(409, "This photo's room is no longer in the plan. Remove the photo or add the room back.")
+        mode, style = str(data.get("mode") or "interior"), str(data.get("style") or "")
+        palette, colours = str(data.get("palette") or "auto"), data.get("colours") or ""
+        try:
+            variations = check_variations(int(data.get("variations") or 2))
+            phrase = validate_request(mode, style, room_phrase(room))
+            palette_instruction(palette, colours)
+        except (StyleNotFound, InvalidRoomType, InvalidPalette, InvalidVariations, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+        batch_id = uuid.uuid4().hex
+        cost = accounts.COSTS[DESIGN_KEY] * variations
+        charge(user, cost, "design", batch_id)
+        source = (plans_dir / plan_id / f"photo-{photo_id}.png").read_bytes()
+        try:
+            batch = await run_in_threadpool(
+                generate_designs, source, mode, style, phrase, image_router, variations, palette, colours,
+                room_context(room),
+            )
+        except AllProvidersFailed as exc:
+            accounts.credit(user.id, cost, "refund", batch_id)
+            raise HTTPException(502, "The design could not be generated. Your credits have been refunded.") from exc
+        except Exception:
+            accounts.credit(user.id, cost, "refund", batch_id)
+            raise
+        failed = variations - len(batch.designs)
+        if failed:
+            accounts.credit(user.id, accounts.COSTS[DESIGN_KEY] * failed, "refund", batch_id)
+
+        for result in batch.designs:
+            saved = save_design(result, user, batch_id)
+            photo["designs"].append({k: saved.get(k) for k in (
+                "id", "image_url", "original_url", "mode", "style", "variant", "palette", "created_at")})
+        record["updated_at"] = time.time()
+        _write(record)
+        body = _public(record)
+        body["failed"] = failed
         return body
 
     @router.post("/{plan_id}/rooms/{room_id}/check")

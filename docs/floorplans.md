@@ -120,3 +120,17 @@ touch. Rooms without boxes keep the model's own x and z.
 In the Check layout tab the room preview is now a canvas: drag a room to move it, drag the square handles to
 resize it, arrow keys nudge. "Trace over your plan" shows the uploaded picture under the rooms (move it, set its
 width, change how see-through it is).
+
+## Rooms tab: photos linked to plan rooms
+
+The Rooms tab holds the photos of each space. Pick which plan room a photo is of when adding it (several at once
+is fine). Photos are stored in the plan's folder and listed in `plan.photos` (`id`, `room`, `url`, `designs`).
+
+- `POST /floorplans/{id}/rooms/{room_id}/photos` adds a photo (free). `DELETE /floorplans/{id}/photos/{photo_id}` removes it.
+- `POST /floorplans/{id}/photos/{photo_id}/design` with `{mode, style, variations}` designs the room. It charges
+  per option and refunds failures, like `/designs`. The prompt carries the plan's room type (from its name or kind)
+  and size, and asks to keep walls, windows, doors and the camera angle. Each option is saved as a normal design
+  (so it appears in Projects) and linked to the photo.
+
+Direction of sync (chosen by the owner): the room design leads. The next step is to read a finished room design and
+place its furniture on the plan as an estimate that can be dragged to correct; that is not built yet.

@@ -89,6 +89,26 @@ export type Layout = {
   notes: string;
 };
 
+export type PhotoDesign = {
+  id: string;
+  image_url: string;
+  original_url: string;
+  mode: string;
+  style: string;
+  variant: number | null;
+  palette: string;
+  created_at: number;
+};
+
+/** A photo attached to one room of the plan, with the designs made from it. */
+export type RoomPhoto = {
+  id: string;
+  room: string;
+  url: string;
+  created_at: number;
+  designs: PhotoDesign[];
+};
+
 export type FloorPlan = {
   id: string;
   name: string;
@@ -97,6 +117,7 @@ export type FloorPlan = {
   updated_at: number;
   confirmed: boolean;
   layout: Layout;
+  photos?: RoomPhoto[];
 };
 
 export type FloorPlanSummary = Omit<FloorPlan, "layout"> & { room_count: number };
@@ -188,6 +209,29 @@ export async function furnishRoom(id: string, roomId: string, style: string): Pr
 export async function renderRoom(id: string, roomId: string, mode: string, style: string): Promise<RoomRender> {
   try {
     return await send<RoomRender>(`/floorplans/${id}/rooms/${roomId}/render`, jsonBody({ mode, style }));
+  } finally {
+    creditsChanged();
+  }
+}
+
+/** Attach a photo to one of the plan's rooms. Free. */
+export function uploadRoomPhoto(id: string, roomId: string, file: File): Promise<FloorPlan> {
+  const form = new FormData();
+  form.append("image", file);
+  return send<FloorPlan>(`/floorplans/${id}/rooms/${roomId}/photos`, { method: "POST", body: form });
+}
+
+export const deleteRoomPhoto = (id: string, photoId: string) =>
+  send<FloorPlan>(`/floorplans/${id}/photos/${photoId}`, { method: "DELETE" });
+
+/** Design the room in a photo, using the room's type and size from the plan. Uses credits (refunded if it fails). */
+export async function designRoomPhoto(
+  id: string,
+  photoId: string,
+  input: { mode: string; style: string; variations: number },
+): Promise<FloorPlan & { failed: number }> {
+  try {
+    return await send<FloorPlan & { failed: number }>(`/floorplans/${id}/photos/${photoId}/design`, jsonBody(input));
   } finally {
     creditsChanged();
   }

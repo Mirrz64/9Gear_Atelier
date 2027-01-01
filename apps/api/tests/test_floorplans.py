@@ -1,6 +1,7 @@
 """Floor plan endpoints, tested on a small app so they don't depend on the rest of main.py."""
 
 import json
+import uuid
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -59,12 +60,12 @@ def make_client(tmp_path):
         except accounts.InsufficientCredits as exc:
             raise HTTPException(402, str(exc)) from exc
 
-    def build(analyst, image_router=None):
+    def build(analyst, image_router=None, save_design=None):
         app = FastAPI()
         app.include_router(
             build_router(
                 signed_in=signed_in, charge=charge, storage_dir=tmp_path, analyst_dependency=lambda: analyst,
-                router_dependency=lambda: image_router,
+                router_dependency=lambda: image_router, save_design=save_design,
             )
         )
         return TestClient(app)
@@ -332,3 +333,77 @@ def test_checking_an_unknown_room_is_a_404(make_client):
     res = client.post(f"/floorplans/{plan['id']}/rooms/ghost/check", json={"layout": plan["layout"]},
                       headers={"x-user": "u1"})
     assert res.status_code == 404
+
+
+# ---------- room photos and designing from them ----------
+
+def saved_design(result, user, batch_id):
+    return {"id": uuid.uuid4().hex, "image_url": "/files/x/design.png", "original_url": "/files/x/original.png",
+            "mode": result.mode, "style": result.style, "variant": result.variant, "palette": result.palette,
+            "created_at": 1.0}
+
+
+def add_photo(client, plan_id, room="lounge"):
+    return client.post(f"/floorplans/{plan_id}/rooms/{room}/photos",
+                       files={"image": ("room.png", png(), "image/png")}, headers={"x-user": "u1"})
+
+
+def test_a_photo_is_attached_to_a_room_for_free_and_served_back(make_client, tmp_path):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    res = add_photo(client, plan_id)
+    assert res.status_code == 201, res.text
+    photos = res.json()["photos"]
+    assert len(photos) == 1 and photos[0]["room"] == "lounge" and photos[0]["designs"] == []
+    assert (tmp_path / "floorplans" / plan_id / f"photo-{photos[0]['id']}.png").exists()
+    assert accounts.balance("u1") == before
+    assert client.get(f"/floorplans/{plan_id}", headers={"x-user": "u1"}).json()["photos"][0]["id"] == photos[0]["id"]
+
+
+def test_a_photo_needs_a_real_room_and_a_real_image(make_client):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = upload(client).json()["id"]
+    assert add_photo(client, plan_id, room="ghost").status_code == 404
+    bad = client.post(f"/floorplans/{plan_id}/rooms/lounge/photos",
+                      files={"image": ("x.png", b"not an image", "image/png")}, headers={"x-user": "u1"})
+    assert bad.status_code == 422
+
+
+def test_removing_a_photo_deletes_its_file(make_client, tmp_path):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = upload(client).json()["id"]
+    photo_id = add_photo(client, plan_id).json()["photos"][0]["id"]
+    res = client.delete(f"/floorplans/{plan_id}/photos/{photo_id}", headers={"x-user": "u1"})
+    assert res.status_code == 200 and res.json()["photos"] == []
+    assert not (tmp_path / "floorplans" / plan_id / f"photo-{photo_id}.png").exists()
+
+
+def test_designing_a_photo_charges_per_option_uses_room_context_and_links_the_designs(make_client):
+    image_router = FakeImageRouter()
+    client = make_client(FakeAnalyst(json.dumps(PLAN)), image_router, save_design=saved_design)
+    plan_id = upload(client).json()["id"]
+    photo_id = add_photo(client, plan_id).json()["photos"][0]["id"]
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/photos/{photo_id}/design",
+                      json={"mode": "interior", "style": "modern", "variations": 2}, headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert len(body["photos"][0]["designs"]) == 2 and body["failed"] == 0
+    assert accounts.balance("u1") == before - 2 * accounts.COSTS["design_option"]
+    assert all(" m by " in c for c in image_router.calls)  # the room's size is in the prompt
+    assert all("Keep the room's walls" in c for c in image_router.calls)
+
+
+def test_a_failed_design_is_refunded_and_a_bad_style_costs_nothing(make_client):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)), FakeImageRouter(fail=True), save_design=saved_design)
+    plan_id = upload(client).json()["id"]
+    photo_id = add_photo(client, plan_id).json()["photos"][0]["id"]
+    before = accounts.balance("u1")
+    bad = client.post(f"/floorplans/{plan_id}/photos/{photo_id}/design",
+                      json={"mode": "interior", "style": "no-such-style"}, headers={"x-user": "u1"})
+    assert bad.status_code == 422 and accounts.balance("u1") == before
+    res = client.post(f"/floorplans/{plan_id}/photos/{photo_id}/design",
+                      json={"mode": "interior", "style": "modern", "variations": 1}, headers={"x-user": "u1"})
+    assert res.status_code == 502
+    assert accounts.balance("u1") == before
