@@ -29,11 +29,11 @@ from atelier_engine.providers import OpenAIAnalyst
 from app import accounts
 
 COST_KEY = "floorplan"
-accounts.COSTS.setdefault(COST_KEY, int(os.getenv("ATELIER_CREDITS_FLOORPLAN", "2")))
+accounts.COSTS.setdefault(COST_KEY, int(os.getenv("ATELIER_CREDITS_FLOORPLAN", "5")))
 FURNISH_KEY = "furnish_room"
-accounts.COSTS.setdefault(FURNISH_KEY, int(os.getenv("ATELIER_CREDITS_FURNISH", "2")))
+accounts.COSTS.setdefault(FURNISH_KEY, int(os.getenv("ATELIER_CREDITS_FURNISH", "4")))
 TOPDOWN_KEY = "topdown_render"
-accounts.COSTS.setdefault(TOPDOWN_KEY, int(os.getenv("ATELIER_CREDITS_TOPDOWN", "2")))
+accounts.COSTS.setdefault(TOPDOWN_KEY, int(os.getenv("ATELIER_CREDITS_TOPDOWN", "3")))
 
 MAX_UPLOAD = 15 * 1024 * 1024
 MAX_PHOTOS = 60

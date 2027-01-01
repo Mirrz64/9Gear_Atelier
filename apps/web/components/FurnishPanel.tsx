@@ -232,7 +232,7 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
           </button>
         )}
       </div>
-      <p className="muted">Suggesting furniture and making the styled picture each use credits (2 by default). Both are refunded if they fail.</p>
+      <p className="muted">Suggesting furniture and making the styled picture each use credits (see the price list on the Credits page). Both are refunded if they fail.</p>
 
       {message && (
         <p className={message.error ? "field__help is-error" : "muted"} role={message.error ? "alert" : "status"}>

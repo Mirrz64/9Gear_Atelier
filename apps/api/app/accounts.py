@@ -17,7 +17,7 @@ COSTS = {
     "items": int(os.getenv("ATELIER_CREDITS_ITEMS", "1")),
     "walkthrough": int(os.getenv("ATELIER_CREDITS_WALKTHROUGH", "10")),
 }
-STARTER_CREDITS = int(os.getenv("ATELIER_STARTER_CREDITS", "20"))
+STARTER_CREDITS = int(os.getenv("ATELIER_STARTER_CREDITS", "10"))
 
 _db_path: Path | None = None
 
