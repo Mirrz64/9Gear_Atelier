@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from PIL import Image
 
 from .colours import palette_instruction
+from .extras import extras_instruction, parse_extras
 from .images import load_image
 from .router import AllProvidersFailed, Attempt, ModelRouter
 from .styles import (
@@ -61,15 +62,19 @@ def generate_designs(
     palette: str | None = "auto",
     colours: str | list[str] | None = None,
     context: str = "",
+    extras: str | list[str] | None = None,
 ) -> DesignBatch:
     """Make `count` different options in parallel. Partial success still returns what worked."""
     room = validate_request(mode, style, room_type)
     count = check_variations(count)
     colour_line, palette_label = palette_instruction(palette, colours)
+    extra_line = extras_instruction(parse_extras(extras, mode))
     original = load_image(image_bytes)
 
     def one(variant: int) -> DesignResult:
         prompt = build_prompt(mode, style, room, colour_line, variant)
+        if extra_line:
+            prompt = f"{prompt}\nAlso add: {extra_line}"
         if context:
             prompt = f"{prompt}\n{context}"
         result = router.edit(original, prompt)

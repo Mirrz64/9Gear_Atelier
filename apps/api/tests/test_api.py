@@ -16,10 +16,11 @@ from atelier_engine.providers import ProviderError
 
 class FakeProvider:
     def __init__(self, name="fake", fail=False):
-        self.name, self.fail, self.calls = name, fail, 0
+        self.name, self.fail, self.calls, self.prompts = name, fail, 0, []
 
     def edit(self, image, prompt):
         self.calls += 1
+        self.prompts.append(prompt)
         if self.fail:
             raise ProviderError("down")
         return Image.new("RGB", image.size, (10, 120, 80))
@@ -578,3 +579,16 @@ def test_a_mood_board_pdf_is_made_for_the_owner_only(client):
     assert "attachment" in res.headers["content-disposition"]
     other = TestClient(app, headers=auth("someone-else", "else@example.com"))
     assert other.get(f"/designs/{design['id']}/moodboard").status_code == 404
+
+
+def test_add_ons_are_listed_validated_and_reach_the_prompt(client):
+    c, provider = client
+    listed = c.get("/extras").json()
+    assert any(e["key"] == "fairy_lights" for e in listed["interior"]) and any(e["key"] == "backdrop" for e in listed["event"])
+    bad = c.post("/designs", data={"mode": "interior", "style": "modern", "room": "bedroom", "variations": "1", "extras": "backdrop"},
+                 files={"image": ("room.jpg", jpeg(), "image/jpeg")})
+    assert bad.status_code == 422
+    ok = c.post("/designs", data={"mode": "interior", "style": "modern", "room": "bedroom", "variations": "1", "extras": "fairy_lights,curtains"},
+                files={"image": ("room.jpg", jpeg(), "image/jpeg")})
+    assert ok.status_code == 201, ok.text
+    assert any("fairy lights" in p.lower() for p in provider.prompts)

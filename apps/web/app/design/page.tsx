@@ -9,6 +9,7 @@ import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
 import { PalettePicker } from "@/components/PalettePicker";
 import { PhotoDrop } from "@/components/PhotoDrop";
+import { ExtrasPicker } from "@/components/ExtrasPicker";
 import { QuotePanel } from "@/components/QuotePanel";
 import { ShareLinks } from "@/components/ShareLinks";
 import { ReelPanel } from "@/components/ReelPanel";
@@ -21,11 +22,13 @@ import {
   downloadImage,
   fileUrl,
   getDesign,
+  getExtras,
   getPalettes,
   getStyles,
   MAX_VARIATIONS,
   refineDesign,
   type Design,
+  type ExtraOption,
   type Mode,
   type Palette,
   type StyleLibrary,
@@ -58,6 +61,8 @@ function Designer() {
   const [history, setHistory] = useState<Design[]>([]);
   const [palettes, setPalettes] = useState<Palette[]>([]);
   const [palette, setPalette] = useState("auto");
+  const [extraOptions, setExtraOptions] = useState<Record<string, ExtraOption[]>>({});
+  const [extras, setExtras] = useState<string[]>([]);
   const [customColours, setCustomColours] = useState<string[]>(["#1F2A44", "#C8A55A"]);
   const [variations, setVariations] = useState(2);
   const canvasRef = useRef<HTMLElement>(null);
@@ -73,6 +78,9 @@ function Designer() {
     getPalettes()
       .then(setPalettes)
       .catch(() => setPalettes([])); // Auto and custom colours still work without presets
+    getExtras()
+      .then(setExtraOptions)
+      .catch(() => setExtraOptions({})); // add-ons are optional
 
     // Opened from the projects page: /?design=<id>
     const id = new URLSearchParams(window.location.search).get("design");
@@ -119,6 +127,7 @@ function Designer() {
 
   function changeMode(next: Mode) {
     setMode(next);
+    setExtras([]); // add-ons differ between interior and event designs
     setStyleKey(library?.[next][0]?.key ?? "");
   }
 
@@ -145,6 +154,7 @@ function Designer() {
         variations,
         palette,
         colours: palette === "custom" ? customColours : [],
+        extras,
       });
       setDesign(batch.designs[0]);
       setHistory((h) => [...batch.designs, ...h]);
@@ -271,6 +281,13 @@ function Designer() {
               onCustomChange={setCustomColours}
             />
           </div>
+
+          {(extraOptions[mode]?.length ?? 0) > 0 && (
+            <div className="group">
+              <h2 className="group__title">Lighting and drapery</h2>
+              <ExtrasPicker options={extraOptions[mode] ?? []} value={extras} disabled={generating} onChange={setExtras} />
+            </div>
+          )}
 
           <div className="group">
             <h2 className="group__title">Options</h2>

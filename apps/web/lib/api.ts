@@ -198,6 +198,20 @@ export async function getPalettes(): Promise<Palette[]> {
   return res.json();
 }
 
+export type ExtraOption = { key: string; label: string; group: string };
+
+/** Lighting and drapery add-ons for each mode. */
+export async function getExtras(): Promise<Record<Mode, ExtraOption[]>> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/extras`);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
 export type DesignBatch = {
   batch_id: string;
   designs: Design[];
@@ -212,6 +226,7 @@ export async function createDesign(input: {
   variations: number;
   palette: string;
   colours: string[];
+  extras?: string[];
 }): Promise<DesignBatch> {
   const form = new FormData();
   form.append("image", input.file);
@@ -221,6 +236,7 @@ export async function createDesign(input: {
   form.append("variations", String(input.variations));
   form.append("palette", input.palette);
   form.append("colours", input.colours.join(","));
+  form.append("extras", (input.extras ?? []).join(","));
 
   let res: Response;
   try {

@@ -2301,3 +2301,6 @@ select.field__input {
 .share-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .share-links li > span { flex: 1 1 14rem; }
 .reveal .proposal { max-width: 46rem; }
+
+.extras fieldset { border: 0; padding: 0; margin: 0 0 0.6rem; }
+.extras__option { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0.15rem 0.9rem 0.15rem 0; font-size: 0.92rem; }

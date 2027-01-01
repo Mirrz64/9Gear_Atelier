@@ -22,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from atelier_engine import (
     AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidQuote, InvalidPalette, InvalidRoomType, ModelRouter,
     InvalidVariations, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout,
-    check_room, check_variations, clean_layout, door_openings, plan_event_room, EVENT_ARRANGEMENTS, draft_quote, finalise_quote, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
+    check_room, check_variations, clean_layout, door_openings, parse_extras, InvalidExtras, plan_event_room, EVENT_ARRANGEMENTS, draft_quote, finalise_quote, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -312,7 +312,8 @@ def build_router(
             variations = check_variations(int(data.get("variations") or 2))
             phrase = validate_request(mode, style, room_phrase(room))
             palette_instruction(palette, colours)
-        except (StyleNotFound, InvalidRoomType, InvalidPalette, InvalidVariations, ValueError) as exc:
+            extras = parse_extras(data.get("extras") or "", mode)
+        except (StyleNotFound, InvalidRoomType, InvalidPalette, InvalidVariations, InvalidExtras, ValueError) as exc:
             raise HTTPException(422, str(exc)) from exc
 
         batch_id = uuid.uuid4().hex
@@ -322,7 +323,7 @@ def build_router(
         try:
             batch = await run_in_threadpool(
                 generate_designs, source, mode, style, phrase, image_router, variations, palette, colours,
-                room_context(room),
+                room_context(room), extras,
             )
         except AllProvidersFailed as exc:
             accounts.credit(user.id, cost, "refund", batch_id)

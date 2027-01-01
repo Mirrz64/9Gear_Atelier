@@ -27,7 +27,7 @@ from atelier_engine import (
     InvalidInstruction, InvalidPalette, InvalidRoomType, InvalidVariations, InventoryError,
     ModelRouter, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound,
     InvalidQuote, InvalidStudio, ReelError, check_variations, clean_studio, draft_quote,
-    finalise_quote, clean_instruction, extract_palette, generate_designs, palette_from_text, render_moodboard, get_style,
+    finalise_quote, clean_instruction, extract_palette, generate_designs, list_extras, parse_extras, InvalidExtras, palette_from_text, render_moodboard, get_style,
     list_groups, list_items, render_reel,
     list_palettes, list_styles, load_image, make_walkthrough, palette_instruction, refine_design,
     validate_request,
@@ -287,6 +287,15 @@ def styles():
     }
 
 
+@app.get("/extras")
+def extras_list():
+    """Lighting and drapery add-ons, per mode, grouped for display."""
+    return {
+        mode: [{"key": e.key, "label": e.label, "group": e.group} for e in list_extras(mode)]
+        for mode in MODES
+    }
+
+
 @app.get("/palettes")
 def palettes():
     return [
@@ -321,6 +330,7 @@ async def create_design(
     variations: int = Form(2, description=f"Number of different options, 1 to {MAX_VARIATIONS}"),
     palette: str = Form("auto", description="auto, custom, or a palette key from GET /palettes"),
     colours: str = Form("", description="For a custom palette: up to 3 hex codes, e.g. #1F2A44,#C8A55A"),
+    extras: str = Form("", description="Comma-separated lighting and drapery add-ons from GET /extras"),
     router: ModelRouter = Depends(get_router),
     user: User = Depends(signed_in),
 ):
@@ -329,7 +339,8 @@ async def create_design(
         room = validate_request(mode, style, room)
         check_variations(variations)
         palette_instruction(palette, colours)
-    except (StyleNotFound, InvalidRoomType, InvalidVariations, InvalidPalette) as exc:
+        parse_extras(extras, mode)
+    except (StyleNotFound, InvalidRoomType, InvalidVariations, InvalidPalette, InvalidExtras) as exc:
         raise HTTPException(422, str(exc)) from exc
 
     data = await image.read(MAX_UPLOAD_BYTES + 1)
@@ -347,7 +358,7 @@ async def create_design(
     try:
         # options are generated in parallel; model calls block, so run them off the event loop
         batch = await run_in_threadpool(
-            generate_designs, data, mode, style, room, router, variations, palette, colours
+            generate_designs, data, mode, style, room, router, variations, palette, colours, "", extras
         )
     except AllProvidersFailed as exc:
         accounts.credit(user.id, cost, "refund", batch_id)
