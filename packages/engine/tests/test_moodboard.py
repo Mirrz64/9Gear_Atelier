@@ -17,3 +17,10 @@ def test_a_board_is_a_pdf_and_survives_long_or_missing_content():
                            ["Three seat sofa"] * 30, studio="Atelier & Co", brand="not-a-colour")
     assert pdf.startswith(b"%PDF") and len(pdf) > 5000
     assert render_moodboard(picture, "Plain").startswith(b"%PDF")  # nothing optional supplied
+
+
+def test_a_logo_and_footer_line_can_be_added():
+    logo = Image.new("RGBA", (400, 120), (200, 30, 30, 255))
+    plain = render_moodboard(Image.new("RGB", (800, 600), "white"), "Title")
+    branded = render_moodboard(Image.new("RGB", (800, 600), "white"), "Title", studio="Studio", logo=logo, footer="hello@example.com | 0800")
+    assert branded.startswith(b"%PDF") and branded != plain

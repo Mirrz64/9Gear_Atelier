@@ -683,10 +683,13 @@ async def moodboard(design_id: str, user: User = Depends(signed_in)):
             qty = int(it.get("quantity") or 1)
             items.append(f"{it.get('name', '')}" + (f" x{qty}" if qty > 1 else ""))
     studio = _studio(user.id)
+    logo_path = _studio_dir(user.id) / "logo.png"
+    logo = load_image(logo_path.read_bytes(), max_side=600) if logo_path.exists() else None
     palette = record.get("palette", "")
     pdf = await run_in_threadpool(
         render_moodboard, picture, title[:1].upper() + title[1:], "" if palette == "Auto colours" else palette.split(":")[0][:60],
-        palette_from_text(palette, colour_name), items, studio.business_name, studio.brand_colour,
+        palette_from_text(palette, colour_name), items, studio.business_name, studio.brand_colour, logo,
+        " | ".join(x for x in (studio.website, studio.email, studio.phone, studio.footer_note) if x),
     )
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="moodboard-{design_id[:8]}.pdf"'})

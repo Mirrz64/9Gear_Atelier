@@ -366,6 +366,8 @@ export type Studio = {
   tagline: string;
   email: string;
   phone: string;
+  website: string;
+  footer_note: string;
   brand_colour: string;
   currency: string;
   markup_percent: number;

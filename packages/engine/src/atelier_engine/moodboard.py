@@ -56,6 +56,8 @@ def render_moodboard(
     items: list[str] | None = None,
     studio: str = "",
     brand: str = "#8A6F4E",
+    logo: Image.Image | None = None,
+    footer: str = "",
 ) -> bytes:
     """Return the board as PDF bytes."""
     brand = _colour(brand, "#8A6F4E")
@@ -105,8 +107,15 @@ def render_moodboard(
             draw.text((x + 26, y), _fit(entry, _font(24), width - 26, draw), font=_font(24), fill="#1C1A19")
             y += 40
 
+    left = MARGIN
+    if logo is not None:
+        mark = ImageOps.contain(logo.convert("RGBA"), (170, 56), Image.Resampling.LANCZOS)
+        page.paste(mark, (left, PAGE[1] - MARGIN - 34 - (mark.height - 28) // 2), mark)
+        left += mark.width + 20
     if studio:
-        draw.text((MARGIN, PAGE[1] - MARGIN - 20), studio, font=_font(26, True), fill=brand)
+        draw.text((left, PAGE[1] - MARGIN - 20), studio, font=_font(26, True), fill=brand)
+    if footer:
+        draw.text((left, PAGE[1] - MARGIN + 14), _fit(footer, _font(16), 900, draw), font=_font(16), fill="#6B645C")
     note = "Visuals created with 9Gear Atelier"
     draw.text((PAGE[0] - MARGIN - draw.textlength(note, font=_font(18)), PAGE[1] - MARGIN - 14), note, font=_font(18), fill="#8A8178")
 

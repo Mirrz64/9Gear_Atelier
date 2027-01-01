@@ -56,7 +56,9 @@ export default function RevealPage() {
             <strong>{studio.business_name}</strong>
             {studio.email && <> &nbsp;|&nbsp; {studio.email}</>}
             {studio.phone && <> &nbsp;|&nbsp; {studio.phone}</>}
+            {studio.website && <> &nbsp;|&nbsp; {studio.website}</>}
           </p>
+          {studio.footer_note && <p className="muted">{studio.footer_note}</p>}
           <p className="proposal__credit">Visuals created with 9Gear Atelier.</p>
         </footer>
       </article>

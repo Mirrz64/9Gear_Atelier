@@ -47,6 +47,8 @@ class Studio:
     tagline: str = ""
     email: str = ""
     phone: str = ""
+    website: str = ""
+    footer_note: str = ""
     brand_colour: str = "#A57F35"
     currency: str = "GBP"
     markup_percent: float = 0.0
@@ -85,6 +87,8 @@ def clean_studio(data: dict, has_logo: bool = False) -> Studio:
         tagline=_text(data.get("tagline"), 120),
         email=_text(data.get("email"), 120),
         phone=_text(data.get("phone"), 40),
+        website=_text(data.get("website"), 120),
+        footer_note=_text(data.get("footer_note"), 200),
         brand_colour=colour.upper(),
         currency=currency,
         markup_percent=_number(data.get("markup_percent", 0), "Markup", InvalidStudio, 500),

@@ -126,6 +126,8 @@ function StudioSettings() {
             <div className="field-pair">
               <Field label="Email" value={studio.email} onChange={(v) => set("email", v)} type="email" />
               <Field label="Phone" value={studio.phone} onChange={(v) => set("phone", v)} type="tel" />
+              <Field label="Website" value={studio.website ?? ""} onChange={(v) => set("website", v)} />
+              <Field label="Footer note (shown on proposals, reveal pages and mood boards)" value={studio.footer_note ?? ""} onChange={(v) => set("footer_note", v)} />
             </div>
             <div className="field">
               <label htmlFor="brand" className="field__label">
