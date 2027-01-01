@@ -16,6 +16,7 @@ function Floorplans() {
   const [plans, setPlans] = useState<FloorPlanSummary[] | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
+  const [hint, setHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,7 +36,7 @@ function Floorplans() {
     setBusy(true);
     setError(null);
     try {
-      const plan = await uploadFloorplan(file, name);
+      const plan = await uploadFloorplan(file, name, hint);
       router.push(`/floorplans/${plan.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "The plan could not be read. Please try again.");
@@ -72,6 +73,10 @@ function Floorplans() {
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
           </label>
+          <label className="field camera-only">
+            <span className="field__label">Or photograph a plan or sketch</span>
+            <input type="file" accept="image/*" capture="environment" disabled={busy} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
           <label className="field">
             <span className="field__label">Name (optional)</span>
             <input
@@ -84,6 +89,17 @@ function Floorplans() {
             />
           </label>
         </div>
+        <label className="field">
+          <span className="field__label">A size you know (optional, helps with hand sketches)</span>
+          <input
+            className="field__input"
+            placeholder="e.g. the lounge is 5 m wide, or the whole house is 9 m across"
+            value={hint}
+            maxLength={200}
+            disabled={busy}
+            onChange={(e) => setHint(e.target.value)}
+          />
+        </label>
         <button type="button" className="primary" disabled={!file || busy} onClick={read}>
           {busy ? "Reading the plan…" : `Read floor plan (${cost} credit${cost === 1 ? "" : "s"})`}
         </button>

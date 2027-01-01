@@ -154,10 +154,11 @@ export const listFloorplans = () => send<{ floorplans: FloorPlanSummary[] }>("/f
 
 export const getFloorplan = (id: string) => send<FloorPlan>(`/floorplans/${id}`);
 
-export async function uploadFloorplan(file: File, name: string): Promise<FloorPlan> {
+export async function uploadFloorplan(file: File, name: string, hint = ""): Promise<FloorPlan> {
   const form = new FormData();
   form.append("image", file);
   form.append("name", name);
+  form.append("hint", hint);
   try {
     return await send<FloorPlan>("/floorplans", { method: "POST", body: form });
   } finally {

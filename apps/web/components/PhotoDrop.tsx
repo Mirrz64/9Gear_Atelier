@@ -15,6 +15,7 @@ type Props = {
 
 export function PhotoDrop({ file, previewUrl, disabled, onFile, onReject }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
   function accept(candidate: File | undefined) {
@@ -56,6 +57,19 @@ export function PhotoDrop({ file, previewUrl, disabled, onFile, onReject }: Prop
           e.target.value = ""; // allow choosing the same file again
         }}
       />
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="visually-hidden"
+        tabIndex={-1}
+        disabled={disabled}
+        onChange={(e) => {
+          accept(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
       {file && previewUrl ? (
         <div className="drop__chosen">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -73,6 +87,9 @@ export function PhotoDrop({ file, previewUrl, disabled, onFile, onReject }: Prop
           <span className="drop__hint">Drop it here or tap to choose. JPEG, PNG or WebP, up to {MAX_UPLOAD_MB} MB.</span>
         </label>
       )}
+      <button type="button" className="secondary camera-only" disabled={disabled} onClick={() => cameraRef.current?.click()}>
+        Take a photo
+      </button>
     </div>
   );
 }

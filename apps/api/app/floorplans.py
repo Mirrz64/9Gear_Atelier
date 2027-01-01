@@ -128,6 +128,7 @@ def build_router(
     async def upload_floorplan(
         image: UploadFile = File(..., description="A floor plan, PNG or JPEG"),
         name: str = Form("", description="Optional name, e.g. the property address"),
+        hint: str = Form("", description="Optional: one size you know, e.g. 'the lounge is 5 m wide', for plans with no printed sizes"),
         analyst: Analyst = Depends(analyst_dependency),
         user=Depends(signed_in),
     ):
@@ -144,7 +145,7 @@ def build_router(
         cost = accounts.COSTS[COST_KEY]
         charge(user, cost, COST_KEY, plan_id)
         try:
-            layout = await run_in_threadpool(read_floorplan, plan_image, analyst)
+            layout = await run_in_threadpool(read_floorplan, plan_image, analyst, hint)
         except Exception as exc:
             accounts.credit(user.id, cost, "refund", plan_id)
             if isinstance(exc, FloorplanError):

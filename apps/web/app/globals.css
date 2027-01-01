@@ -2307,3 +2307,7 @@ select.field__input {
 
 .team-list { list-style: none; margin: 0.5rem 0 1rem; padding: 0; display: grid; gap: 0.35rem; max-width: 34rem; }
 .team-list li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+
+/* "Take a photo" buttons only make sense on phones and tablets */
+.camera-only { display: none; }
+@media (pointer: coarse) { .camera-only { display: inline-flex; } .field.camera-only { display: grid; } }

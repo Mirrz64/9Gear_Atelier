@@ -131,9 +131,14 @@ class Layout:
         return asdict(self)
 
 
-def build_floorplan_prompt() -> str:
+def build_floorplan_prompt(hint: str = "") -> str:
     kinds = ", ".join(KINDS)
-    return f"""You are reading an architectural floor plan so it can be rebuilt as a 3D model.
+    known = ""
+    hint = " ".join(str(hint or "").split())[:300]
+    if hint:
+        known = (f"\nThe owner of this plan says (treat it as true, and use it to set the scale when the plan has no "
+                 f"printed sizes): {hint}\n")
+    return f"""{known}You are reading an architectural floor plan so it can be rebuilt as a 3D model.
 Return JSON only, in exactly this shape:
 {{
   "floors": ["Ground floor", "First floor"],
@@ -506,7 +511,8 @@ def parse_floorplan(raw) -> Layout:
     return _start_at_origin(clean_layout(data))
 
 
-def read_floorplan(image: Image.Image, analyst: Analyst) -> Layout:
+def read_floorplan(image: Image.Image, analyst: Analyst, hint: str = "") -> Layout:
+    """`hint` is a line from the owner such as "the lounge is 5 m wide", to give a hand sketch a scale."""
     plan = image.copy()
     plan.thumbnail((2000, 2000))  # plans have small print, so keep more detail than for photos
-    return parse_floorplan(analyst.describe(plan, build_floorplan_prompt()))
+    return parse_floorplan(analyst.describe(plan, build_floorplan_prompt(hint)))

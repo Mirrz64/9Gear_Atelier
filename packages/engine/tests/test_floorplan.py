@@ -262,3 +262,11 @@ def test_a_single_box_or_no_boxes_leaves_the_models_own_positions():
 
 def test_prompt_asks_for_boxes():
     assert '"box"' in build_floorplan_prompt() and "0 to 1000" in build_floorplan_prompt()
+
+
+def test_an_owner_hint_reaches_the_reading_prompt_and_is_kept_short_and_plain():
+    from atelier_engine import build_floorplan_prompt
+
+    assert "lounge is 5 m wide" in build_floorplan_prompt("  the lounge\nis   5 m wide ")
+    assert "owner of this plan says" not in build_floorplan_prompt("")
+    assert len(build_floorplan_prompt("x" * 5000)) < len(build_floorplan_prompt("")) + 500
