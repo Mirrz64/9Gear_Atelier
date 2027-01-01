@@ -5,10 +5,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import time
+import uuid
 
 import jwt
 
-from app.main import accounts, app, get_router
+from app.main import STORAGE_DIR, accounts, app, get_router
 from atelier_engine import ModelRouter
 from atelier_engine.providers import ProviderError
 
@@ -460,3 +461,60 @@ def test_floor_plans_are_off_by_default():
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip().splitlines()[-1] == "False"
+
+
+# ---------- rate limits, signup limit, export and deletion ----------
+
+def test_too_many_requests_from_one_address_get_a_429_that_the_browser_can_read(monkeypatch):
+    monkeypatch.setenv("ATELIER_RATE_IP_PER_MIN", "3")
+    c = TestClient(app, headers=auth("rl-user", "rl@example.com"))
+    assert [c.get("/me").status_code for _ in range(3)] == [200, 200, 200]
+    blocked = c.get("/me", headers={"Origin": "http://localhost:3000"})
+    assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) >= 1
+    assert blocked.headers["access-control-allow-origin"] == "http://localhost:3000"  # so the web app can show it
+    assert c.get("/health").status_code == 200  # the health check is never limited
+
+
+def test_paid_work_is_rate_limited_per_person_and_a_refused_request_costs_nothing(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("ATELIER_RATE_AI_PER_MIN", "1")
+    user = TestClient(app, headers=auth(f"rl-{uuid.uuid4().hex}", "rl2@example.com"))
+    assert post(user).status_code == 201
+    balance = user.get("/me").json()["credits"]
+    second = post(user)
+    assert second.status_code == 429
+    assert user.get("/me").json()["credits"] == balance
+
+
+def test_many_new_accounts_from_one_address_get_fewer_starter_credits(monkeypatch):
+    monkeypatch.setenv("ATELIER_SIGNUPS_PER_IP_PER_DAY", "1")
+    monkeypatch.setenv("ATELIER_STARTER_CREDITS_FLAGGED", "3")
+    first_user = TestClient(app, headers=auth(f"su-{uuid.uuid4().hex}", "su1@example.com"))
+    second_user = TestClient(app, headers=auth(f"su-{uuid.uuid4().hex}", "su2@example.com"))
+    assert first_user.get("/me").json()["credits"] == 1000
+    assert second_user.get("/me").json()["credits"] == 3
+
+
+def test_a_person_can_export_and_then_delete_their_account(client):
+    c, _ = client
+    uid = f"del-{uuid.uuid4().hex}"
+    me = TestClient(app, headers=auth(uid, "del@example.com"))
+    mine = first(post(me))
+    other = first(post(c))  # another person's design must survive
+
+    exported = me.get("/me/export")
+    assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
+    body = exported.json()
+    assert [d["id"] for d in body["design_records"]] == [mine["id"]]
+    assert "prompt" not in body["design_records"][0] and "owner_id" not in body["design_records"][0]
+    assert body["account"]["email"] == "del@example.com"
+
+    assert me.request("DELETE", "/me", json={}).status_code == 422  # must confirm
+    balance = me.get("/me").json()["credits"]
+    res = me.request("DELETE", "/me", json={"confirm": "delete"})
+    assert res.status_code == 200 and res.json()["designs_removed"] == 1
+    assert not (STORAGE_DIR / mine["id"]).exists()
+    assert me.get(f"/designs/{mine['id']}").status_code == 404
+    assert me.get("/designs").json()["designs"] == []
+    assert me.get("/me").json()["credits"] == balance  # signing in again doesn't hand out starter credits again
+    assert c.get(f"/designs/{other['id']}").status_code == 200

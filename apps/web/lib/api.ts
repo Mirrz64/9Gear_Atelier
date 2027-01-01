@@ -114,6 +114,49 @@ async function errorFrom(res: Response): Promise<ApiError> {
   return new ApiError(`Request failed with status ${res.status}.`, res.status);
 }
 
+/** Download everything we hold about the signed-in person as one JSON file. */
+export async function downloadMyData(): Promise<void> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/me/export`);
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "9gear-atelier-my-data.json";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export type DeletedAccount = {
+  deleted: boolean;
+  designs_removed: number;
+  floor_plans_removed: number;
+  sign_in_removed: boolean;
+  note: string;
+};
+
+/** Delete the signed-in person's designs, plans, photos, studio settings and email. */
+export async function deleteMyAccount(): Promise<DeletedAccount> {
+  let res: Response;
+  try {
+    res = await authFetch(`${API_URL}/me`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: "DELETE" }),
+    });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
 export async function getStyles(): Promise<StyleLibrary> {
   let res: Response;
   try {

@@ -6,7 +6,7 @@ import { useAccount } from "@/lib/account";
 import { FLOORPLANS_ENABLED } from "@/lib/features";
 import { AUTH_ENABLED, supabase } from "@/lib/supabase";
 
-export function AccountBar({ current }: { current?: "design" | "projects" | "studio" | "floorplans" }) {
+export function AccountBar({ current }: { current?: "design" | "projects" | "studio" | "floorplans" | "account" }) {
   const me = useAccount();
   const router = useRouter();
 
@@ -34,6 +34,11 @@ export function AccountBar({ current }: { current?: "design" | "projects" | "stu
       {me && (
         <Link href="/credits" className={`account__credits${me.credits < 3 ? " is-low" : ""}`} title="Buy credits">
           {me.credits} credit{me.credits === 1 ? "" : "s"}
+        </Link>
+      )}
+      {AUTH_ENABLED && (
+        <Link href="/account" className={`account__link${current === "account" ? " is-current" : ""}`}>
+          Account
         </Link>
       )}
       {AUTH_ENABLED && (

@@ -55,6 +55,9 @@ def init(path: Path) -> None:
             CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, created_at);
             """
         )
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        if "deleted_at" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN deleted_at REAL")
 
 
 @contextmanager
@@ -73,17 +76,24 @@ def _balance(db, user_id: str) -> int:
     return db.execute("SELECT COALESCE(SUM(delta), 0) FROM ledger WHERE user_id = ?", (user_id,)).fetchone()[0]
 
 
-def ensure_user(user_id: str, email: str) -> None:
-    """First time we see someone, create them and give them starter credits."""
+def user_exists(user_id: str) -> bool:
+    with _connect() as db:
+        return db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is not None
+
+
+def ensure_user(user_id: str, email: str, starter: int | None = None) -> None:
+    """First time we see someone, create them and give them starter credits (`starter` overrides the usual
+    amount, for example when many accounts are being made from one place)."""
+    grant = STARTER_CREDITS if starter is None else starter
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
             now = time.time()
             db.execute("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)", (user_id, email, now))
-            if STARTER_CREDITS:
+            if grant:
                 db.execute(
                     "INSERT INTO ledger (user_id, delta, reason, created_at) VALUES (?, ?, 'starter', ?)",
-                    (user_id, STARTER_CREDITS, now),
+                    (user_id, grant, now),
                 )
         elif email:
             db.execute("UPDATE users SET email = ? WHERE id = ? AND email != ?", (email, user_id, email))
@@ -225,3 +235,39 @@ def mark_order(order_id: str, status: str) -> None:
     """Record a failed or abandoned payment, without touching credits. Paid orders are never changed."""
     with _connect() as db:
         db.execute("UPDATE orders SET status = ? WHERE id = ? AND status = 'pending'", (status, order_id))
+
+
+# ---------- a person's own data: export and deletion ----------
+
+
+def export_user(user_id: str) -> dict:
+    """Everything the database holds about one person (files are handled by the caller)."""
+    with _connect() as db:
+        user = db.execute("SELECT id, email, created_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        ledger = db.execute(
+            "SELECT delta, reason, ref, created_at FROM ledger WHERE user_id = ? ORDER BY id", (user_id,)
+        ).fetchall()
+        orders = db.execute(
+            "SELECT id, provider, pack, credits, amount_minor, currency, status, created_at, paid_at"
+            " FROM orders WHERE user_id = ? ORDER BY created_at", (user_id,)
+        ).fetchall()
+        designs = db.execute(
+            "SELECT * FROM designs WHERE owner_id = ? ORDER BY created_at", (user_id,)
+        ).fetchall()
+    return {
+        "account": dict(user) if user else None,
+        "credit_history": [dict(r) for r in ledger],
+        "orders": [dict(r) for r in orders],
+        "designs": [dict(r) for r in designs],
+    }
+
+
+def erase_user(user_id: str) -> None:
+    """Remove a person's designs list and email. The user row stays as an empty shell (no email), and the
+    credit ledger and orders stay, because payment records must be kept. Keeping the shell also stops the same
+    sign-in from being handed fresh starter credits again."""
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM designs WHERE owner_id = ?", (user_id,))
+        db.execute("UPDATE users SET email = '', deleted_at = ? WHERE id = ?", (time.time(), user_id))
+        db.execute("COMMIT")

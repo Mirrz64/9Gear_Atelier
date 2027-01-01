@@ -42,6 +42,11 @@ git push
    | `ATELIER_CORS_ORIGINS` | later: the Vercel address |
    | `STRIPE_WEBHOOK_SECRET` | later: from step 4 |
 
+   Optional but recommended: `SUPABASE_SERVICE_ROLE_KEY` (Supabase, Project Settings, API keys, the secret key)
+   so that "Delete my account" also removes the person's sign-in. Keep it on Railway only, never in Vercel or git.
+   The abuse limits (`ATELIER_RATE_*`, `ATELIER_SIGNUPS_PER_IP_PER_DAY`, `ATELIER_STARTER_CREDITS`,
+   `ATELIER_STARTER_CREDITS_FLAGGED`) have safe defaults; see `apps/api/.env.example`.
+
    The Dockerfile already sets `ATELIER_ENV=production`, `ATELIER_AUTH_MODE=supabase` and the
    storage paths on `/data`. Do **not** add `ATELIER_AUTH_MODE=dev`; production refuses to start
    with it.

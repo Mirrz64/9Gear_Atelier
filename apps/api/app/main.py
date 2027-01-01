@@ -9,16 +9,17 @@ import json
 import logging
 import os
 import re
+import shutil
 import time
 import uuid
 from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from atelier_engine import (
@@ -34,6 +35,7 @@ from atelier_engine import (
 from atelier_engine.colours import colour_name
 
 from app import accounts
+from app.ratelimit import limiter
 from app.auth import User, current_user
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
 from atelier_engine.video import VideoProvider
@@ -75,19 +77,71 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 accounts.init(DATA_DIR / "atelier.db")
 
 
-def signed_in(user: User = Depends(current_user)) -> User:
-    """Every signed-in request: make sure the user exists (new users get starter credits)."""
-    accounts.ensure_user(user.id, user.email)
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def signed_in(request: Request, user: User = Depends(current_user)) -> User:
+    """Every signed-in request: make sure the user exists (new users get starter credits).
+
+    Free starter credits are an easy thing to farm with throwaway accounts, so when many new accounts
+    appear from one address in a day, the extras get only a few credits (ATELIER_STARTER_CREDITS_FLAGGED).
+    Shared networks (offices, mobile carriers) hit this too, which is why it reduces rather than refuses."""
+    starter = None
+    if not accounts.user_exists(user.id):
+        wait = limiter.check(f"signup:{_client_ip(request)}", _int_env("ATELIER_SIGNUPS_PER_IP_PER_DAY", 5), 86400)
+        if wait is not None:
+            starter = _int_env("ATELIER_STARTER_CREDITS_FLAGGED", 3)
+            log.warning("Many new accounts from %s today: giving %s starter credits", _client_ip(request), starter)
+    accounts.ensure_user(user.id, user.email, starter=starter)
     return user
 
 
 def _charge(user: User, amount: int, reason: str, ref: str | None = None) -> None:
+    """Take credits for paid work. Paid work is also rate limited per person, because it costs real money."""
+    if amount > 0:
+        for window, name, default in ((60, "ATELIER_RATE_AI_PER_MIN", 10), (3600, "ATELIER_RATE_AI_PER_HOUR", 150)):
+            wait = limiter.check(f"ai:{window}:{user.id}", _int_env(name, default), window)
+            if wait is not None:
+                raise HTTPException(
+                    429, "You're going a little fast. Please wait a moment and try again.",
+                    headers={"Retry-After": str(int(wait) + 1)},
+                )
     try:
         accounts.charge(user.id, amount, reason, ref)
     except accounts.InsufficientCredits as exc:
         raise HTTPException(402, str(exc)) from exc
 
 app = FastAPI(title="9Gear Atelier API", version="0.1.0")
+
+_NOT_LIMITED = ("/health", "/files/", "/billing/webhooks/")
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    """Per-address request limit, and safe default headers. Added before CORS so that CORS wraps it:
+    a refused request still carries CORS headers and the web app can show the message."""
+    path = request.url.path
+    if request.method != "OPTIONS" and path != "/" and not path.startswith(_NOT_LIMITED):
+        wait = limiter.check(f"ip:{_client_ip(request)}", _int_env("ATELIER_RATE_IP_PER_MIN", 240), 60)
+        if wait is not None:
+            return JSONResponse(
+                {"detail": "Too many requests. Please slow down and try again shortly."},
+                status_code=429, headers={"Retry-After": str(int(wait) + 1)},
+            )
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.getenv("ATELIER_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")],
@@ -671,3 +725,94 @@ if os.getenv("ATELIER_FEATURE_FLOORPLANS", "off").strip().lower() == "on":
             save_design=lambda result, user, batch_id: _save(result, user, batch_id=batch_id),
         )
     )
+
+
+# ---------- your own data: download it, or delete your account ----------
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _my_folders(user_id: str) -> tuple[list[tuple[Path, dict]], list[tuple[Path, dict]]]:
+    """The design folders and floor plan folders this person owns, each with its record."""
+    designs, plans = [], []
+    for child in STORAGE_DIR.iterdir():
+        if child.is_dir() and DESIGN_ID.match(child.name):
+            record = _read_json(child / "design.json")
+            if record and record.get("owner_id") == user_id:
+                designs.append((child, record))
+    plans_root = STORAGE_DIR / "floorplans"
+    if plans_root.is_dir():
+        for child in plans_root.iterdir():
+            record = child.is_dir() and _read_json(child / "plan.json")
+            if record and record.get("owner_id") == user_id:
+                plans.append((child, record))
+    return designs, plans
+
+
+def _studio_folder(owner_id: str) -> Path:
+    return STUDIOS_DIR / (re.sub(r"[^A-Za-z0-9_-]", "", owner_id)[:64] or "unknown")
+
+
+@app.get("/me/export")
+def export_my_data(user: User = Depends(signed_in)):
+    """Everything we hold about you, as one JSON file: account, credit history, orders, designs with their
+    quotes, floor plans and studio settings. Images are listed by link and stay available while the account exists."""
+    designs, plans = _my_folders(user.id)
+    body = accounts.export_user(user.id)
+    body["exported_at"] = time.time()
+    body["design_records"] = [
+        {**{k: v for k, v in record.items() if k not in ("owner_id", "prompt")}, "quote": _read_json(folder / "quote.json")}
+        for folder, record in designs
+    ]
+    body["floor_plans"] = [
+        {**{k: v for k, v in record.items() if k != "owner_id"}, "image_url": f"/files/floorplans/{folder.name}/plan.png"}
+        for folder, record in plans
+    ]
+    studio = _read_json(_studio_folder(user.id) / "studio.json")
+    body["studio"] = studio
+    return JSONResponse(body, headers={"Content-Disposition": 'attachment; filename="9gear-atelier-my-data.json"'})
+
+
+def _remove_sign_in(user_id: str) -> bool:
+    """Delete the person's sign-in from Supabase, if this server has the admin key for it."""
+    url, key = os.getenv("SUPABASE_URL", "").rstrip("/"), os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not url or not key or not re.fullmatch(r"[0-9A-Fa-f-]{36}", user_id):
+        return False
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(
+        f"{url}/auth/v1/admin/users/{user_id}", method="DELETE", headers={"apikey": key, "Authorization": f"Bearer {key}"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10):
+            return True
+    except (urllib.error.URLError, OSError) as exc:
+        log.warning("Could not remove sign-in for a deleted account: %s", exc)
+        return False
+
+
+@app.delete("/me")
+def delete_my_account(data: dict = Body(default_factory=dict), user: User = Depends(signed_in)):
+    """Delete this account's designs, floor plans, photos, studio settings and email. Payment records are kept
+    (without the email) because they have to be. Send {"confirm": "DELETE"}."""
+    if str(data.get("confirm") or "").strip().upper() != "DELETE":
+        raise HTTPException(422, 'To delete your account, confirm by sending {"confirm": "DELETE"}.')
+    designs, plans = _my_folders(user.id)
+    for folder, _ in designs + plans:
+        shutil.rmtree(folder, ignore_errors=True)
+    shutil.rmtree(_studio_folder(user.id), ignore_errors=True)
+    accounts.erase_user(user.id)
+    log.info("Deleted account %s: %d designs, %d floor plans", user.id, len(designs), len(plans))
+    return {
+        "deleted": True,
+        "designs_removed": len(designs),
+        "floor_plans_removed": len(plans),
+        "sign_in_removed": _remove_sign_in(user.id),
+        "note": "Payment records are kept for accounting, without your email address.",
+    }
