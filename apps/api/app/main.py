@@ -803,6 +803,7 @@ if os.getenv("ATELIER_FEATURE_FLOORPLANS", "off").strip().lower() == "on":
         _floorplans_router(
             signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR, router_dependency=get_router,
             save_design=lambda result, user, batch_id: _save(result, user, batch_id=batch_id),
+            studio_for=_studio,
         )
     )
 

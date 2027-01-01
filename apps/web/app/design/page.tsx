@@ -10,6 +10,7 @@ import { ModeToggle } from "@/components/ModeToggle";
 import { PalettePicker } from "@/components/PalettePicker";
 import { PhotoDrop } from "@/components/PhotoDrop";
 import { QuotePanel } from "@/components/QuotePanel";
+import { ShareLinks } from "@/components/ShareLinks";
 import { ReelPanel } from "@/components/ReelPanel";
 import { RefineBox } from "@/components/RefineBox";
 import { WalkthroughPanel } from "@/components/WalkthroughPanel";
@@ -379,6 +380,7 @@ function Designer() {
                 disabled={generating}
               />
               <QuotePanel key={`quote-${design.id}`} designId={design.id} disabled={generating} />
+              <ShareLinks key={`share-${design.id}`} designId={design.id} />
             </>
           ) : previewUrl ? (
             <div className="frame">

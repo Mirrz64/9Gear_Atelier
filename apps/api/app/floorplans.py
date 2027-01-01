@@ -20,9 +20,9 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadF
 from fastapi.concurrency import run_in_threadpool
 
 from atelier_engine import (
-    AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidPalette, InvalidRoomType, ModelRouter,
+    AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidQuote, InvalidPalette, InvalidRoomType, ModelRouter,
     InvalidVariations, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout,
-    check_room, check_variations, clean_layout, door_openings, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
+    check_room, check_variations, clean_layout, door_openings, draft_quote, finalise_quote, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -96,6 +96,7 @@ def build_router(
     analyst_dependency: Callable = get_plan_analyst,
     router_dependency: Callable = get_image_router,
     save_design: Callable | None = None,
+    studio_for: Callable | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/floorplans", tags=["floor plans"])
     plans_dir = Path(storage_dir) / "floorplans"
@@ -394,6 +395,59 @@ def build_router(
         body["attempts"] = result.attempts
         body["room"] = room_id
         return body
+
+    # ---------- a quote for the furniture on the plan ----------
+
+    def _quote_path(plan_id: str) -> Path:
+        return plans_dir / plan_id / "quote.json"
+
+    def _need_studio():
+        if studio_for is None:
+            raise HTTPException(503, "Quotes are not set up on this server.")
+
+    @router.post("/{plan_id}/quote")
+    async def make_quote(plan_id: str, refresh: bool = False, user=Depends(signed_in)):
+        """Price the furniture placed on the plan using the studio's price list. Free. One line per kind of piece
+        in each room, with the room as the category, so the designer can edit it like any other quote."""
+        _need_studio()
+        record = _load_owned(plan_id, user)
+        path = _quote_path(plan_id)
+        if path.exists() and not refresh:
+            return json.loads(path.read_text(encoding="utf-8"))
+        layout = clean_layout(record["layout"])
+        names = {r.id: r.name for r in layout.rooms}
+        counts: dict[tuple[str, str], int] = {}
+        for piece in layout.furniture:
+            label = (piece.name or piece.type.replace("_", " ")).strip().capitalize()
+            key = (names.get(piece.room, piece.room), label)
+            counts[key] = counts.get(key, 0) + 1
+        if not counts:
+            raise HTTPException(409, "Place some furniture on the plan first, then build the quote.")
+        items = [{"name": label, "category": room, "quantity": n} for (room, label), n in counts.items()]
+        quote = {"plan_id": plan_id, **draft_quote(items, studio_for(user.id)), "updated_at": time.time()}
+        path.write_text(json.dumps(quote, indent=2), encoding="utf-8")
+        return quote
+
+    @router.get("/{plan_id}/quote")
+    def get_quote(plan_id: str, user=Depends(signed_in)):
+        _load_owned(plan_id, user)
+        path = _quote_path(plan_id)
+        if not path.exists():
+            raise HTTPException(404, "No quote yet")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @router.put("/{plan_id}/quote")
+    def save_quote(plan_id: str, data: dict = Body(...), user=Depends(signed_in)):
+        """Save an edited quote. Totals are always recalculated here, never taken from the browser."""
+        _need_studio()
+        _load_owned(plan_id, user)
+        try:
+            quote = finalise_quote(data, studio_for(user.id).currency)
+        except InvalidQuote as exc:
+            raise HTTPException(422, str(exc)) from exc
+        quote = {"plan_id": plan_id, **quote, "updated_at": time.time()}
+        _quote_path(plan_id).write_text(json.dumps(quote, indent=2), encoding="utf-8")
+        return quote
 
     @router.post("/{plan_id}/rooms/{room_id}/check")
     async def check(plan_id: str, room_id: str, data: dict = Body(default_factory=dict), user=Depends(signed_in)):

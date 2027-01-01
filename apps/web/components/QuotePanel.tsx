@@ -15,8 +15,11 @@ import {
 import { formatMoney } from "@/lib/money";
 
 type Props = {
+  /** The design's id, or the floor plan's id when `plan` is set. */
   designId: string;
   disabled?: boolean;
+  /** Quote the furniture on a floor plan instead of a design's decor list. */
+  plan?: boolean;
 };
 
 // Mirrors the server's sums so totals update as you type; the server recalculates on save.
@@ -29,7 +32,8 @@ function totalsFor(q: Quote) {
   return { subtotal, markup, vat, total, deposit, balance: total - deposit };
 }
 
-export function QuotePanel({ designId, disabled }: Props) {
+export function QuotePanel({ designId, disabled, plan = false }: Props) {
+  const base = plan ? "/floorplans" : "/designs";
   const [quote, setQuote] = useState<Quote | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +41,7 @@ export function QuotePanel({ designId, disabled }: Props) {
   const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
-    getQuote(designId)
+    getQuote(designId, base)
       .then(setQuote)
       .catch(() => setQuote(null));
   }, [designId]);
@@ -72,14 +76,14 @@ export function QuotePanel({ designId, disabled }: Props) {
 
   const build = (refresh = false) =>
     run(async () => {
-      setQuote(await createQuote(designId, refresh));
+      setQuote(await createQuote(designId, refresh, base));
       setDirty(false);
     });
 
   const save = () =>
     run(async () => {
       if (!quote) return;
-      setQuote(await saveQuote(designId, quote));
+      setQuote(await saveQuote(designId, quote, base));
       setDirty(false);
       setNote("Quote saved.");
     });
@@ -107,7 +111,7 @@ export function QuotePanel({ designId, disabled }: Props) {
       {!quote ? (
         <div className="decor__start">
           <p className="decor__intro">
-            Turn the decor list into a priced quote using your price list. Set prices in{" "}
+            {plan ? "Price the furniture on this plan using your price list." : "Turn the decor list into a priced quote using your price list."} Set prices in{" "}
             <Link href="/studio" className="inline-link">
               studio settings
             </Link>
@@ -257,7 +261,7 @@ export function QuotePanel({ designId, disabled }: Props) {
             </button>
             {dirty ? (
               <span className="decor__note">Save to update the proposal.</span>
-            ) : (
+            ) : plan ? null : (
               <Link href={`/proposal/${designId}`} target="_blank" className="decor__action decor__action--link">
                 Open proposal
               </Link>

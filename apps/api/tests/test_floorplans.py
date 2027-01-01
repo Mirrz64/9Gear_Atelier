@@ -12,6 +12,9 @@ from PIL import Image
 
 from app import accounts
 from app.floorplans import COST_KEY, build_router
+from atelier_engine import clean_studio
+
+STUDIO = {"currency": "GBP", "markup_percent": 10, "price_list": [{"name": "Sofa", "price": 400, "unit": "each"}]}
 
 PLAN = {
     "floors": ["Ground floor"],
@@ -66,6 +69,7 @@ def make_client(tmp_path):
             build_router(
                 signed_in=signed_in, charge=charge, storage_dir=tmp_path, analyst_dependency=lambda: analyst,
                 router_dependency=lambda: image_router, save_design=save_design,
+                studio_for=lambda user_id: clean_studio(STUDIO, has_logo=False),
             )
         )
         return TestClient(app)
@@ -458,3 +462,37 @@ def test_a_failed_read_of_a_design_is_refunded_and_strangers_get_nothing(make_cl
     assert accounts.balance("u1") == before
     assert client.post(url.replace(design_id, "nope"), headers={"x-user": "u1"}).status_code == 404
     assert client.post(url, headers={"x-user": "u2"}).status_code == 404
+
+
+# ---------- a quote for the furniture on the plan ----------
+
+def plan_with_furniture(client, analyst):
+    plan_id = upload(client).json()["id"]
+    analyst.reply = json.dumps({"furniture": FURNITURE["furniture"] + [
+        {"type": "sofa", "x": 0.3, "z": 1.6, "w": 2.1, "d": 0.9, "rotation": 180}]})
+    client.post(f"/floorplans/{plan_id}/rooms/lounge/furnish", json={}, headers={"x-user": "u1"})
+    return plan_id
+
+
+def test_a_quote_is_priced_from_the_studio_price_list_and_is_free(make_client):
+    analyst = FakeAnalyst(json.dumps(PLAN))
+    client = make_client(analyst)
+    plan_id = plan_with_furniture(client, analyst)
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/quote", headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    quote = res.json()
+    sofas = [line for line in quote["lines"] if line["name"].lower() == "sofa"]
+    assert sofas and sofas[0]["category"] == "Lounge" and sofas[0]["unit_price"] == 400
+    assert quote["totals"]["total"] > 0 and accounts.balance("u1") == before
+    assert client.get(f"/floorplans/{plan_id}/quote", headers={"x-user": "u1"}).json()["lines"] == quote["lines"]
+    quote["lines"][0]["unit_price"] = 10
+    saved = client.put(f"/floorplans/{plan_id}/quote", json=quote, headers={"x-user": "u1"})
+    assert saved.status_code == 200 and saved.json()["lines"][0]["unit_price"] == 10
+    assert client.get(f"/floorplans/{plan_id}/quote", headers={"x-user": "u2"}).status_code == 404
+
+
+def test_a_quote_needs_furniture_first(make_client):
+    client = make_client(FakeAnalyst(json.dumps(PLAN)))
+    plan_id = upload(client).json()["id"]
+    assert client.post(f"/floorplans/{plan_id}/quote", headers={"x-user": "u1"}).status_code == 409

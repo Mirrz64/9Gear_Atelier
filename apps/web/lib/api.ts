@@ -461,10 +461,11 @@ export function uploadLogo(file: File) {
   return call<Studio>("/studio/logo", { method: "POST", body: form });
 }
 
-export const createQuote = (designId: string, refresh = false) =>
-  call<Quote>(`/designs/${designId}/quote${refresh ? "?refresh=true" : ""}`, { method: "POST" });
-export const getQuote = (designId: string) => call<Quote>(`/designs/${designId}/quote`);
-export const saveQuote = (designId: string, quote: Quote) => call<Quote>(`/designs/${designId}/quote`, json("PUT", quote));
+/** `base` is "/designs" for a design's quote, or "/floorplans" for the quote on a floor plan's furniture. */
+export const createQuote = (id: string, refresh = false, base = "/designs") =>
+  call<Quote>(`${base}/${id}/quote${refresh ? "?refresh=true" : ""}`, { method: "POST" });
+export const getQuote = (id: string, base = "/designs") => call<Quote>(`${base}/${id}/quote`);
+export const saveQuote = (id: string, quote: Quote, base = "/designs") => call<Quote>(`${base}/${id}/quote`, json("PUT", quote));
 export const getProposal = (designId: string) => call<Proposal>(`/designs/${designId}/proposal`);
 
 export async function downloadImage(url: string, filename: string): Promise<void> {

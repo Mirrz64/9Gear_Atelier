@@ -2296,3 +2296,8 @@ select.field__input {
 .comments li { padding: 0.6rem 0.8rem; border-radius: 8px; background: #f4f0ea; }
 .comments li.is-designer { background: #e8eef5; }
 .comments p { margin: 0.25rem 0 0; white-space: pre-wrap; }
+
+.share-links { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.share-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.share-links li > span { flex: 1 1 14rem; }
+.reveal .proposal { max-width: 46rem; }

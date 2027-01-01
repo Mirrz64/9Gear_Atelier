@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { QuotePanel } from "@/components/QuotePanel";
 import { RoomEditor, NEW_PIECES, turnPiece, type OpeningRef } from "@/components/RoomEditor";
 import { StylePicker } from "@/components/StylePicker";
 import { ModeToggle } from "@/components/ModeToggle";
@@ -321,6 +322,8 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
         )}
       </div>
       <p className="muted">Suggesting furniture and making the styled picture each use credits (see the price list on the Credits page). Both are refunded if they fail.</p>
+
+      {ready && (plan.layout.furniture?.length ?? 0) > 0 && <QuotePanel key={`plan-quote-${plan.id}-${plan.updated_at}`} plan designId={plan.id} disabled={busy !== null} />}
 
       {message && (
         <p className={message.error ? "field__help is-error" : "muted"} role={message.error ? "alert" : "status"}>
