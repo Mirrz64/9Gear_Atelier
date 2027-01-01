@@ -20,8 +20,9 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadF
 from fastapi.concurrency import run_in_threadpool
 
 from atelier_engine import (
-    Analyst, FloorplanError, InvalidImage, ProviderError, ProviderNotConfigured, check_layout, clean_layout,
-    furnish_room, load_image, read_floorplan,
+    AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidPalette, InvalidRoomType, ModelRouter,
+    NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout, clean_layout,
+    furnish_room, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -31,6 +32,8 @@ COST_KEY = "floorplan"
 accounts.COSTS.setdefault(COST_KEY, int(os.getenv("ATELIER_CREDITS_FLOORPLAN", "2")))
 FURNISH_KEY = "furnish_room"
 accounts.COSTS.setdefault(FURNISH_KEY, int(os.getenv("ATELIER_CREDITS_FURNISH", "2")))
+TOPDOWN_KEY = "topdown_render"
+accounts.COSTS.setdefault(TOPDOWN_KEY, int(os.getenv("ATELIER_CREDITS_TOPDOWN", "2")))
 
 MAX_UPLOAD = 15 * 1024 * 1024
 _ID = re.compile(r"^[a-f0-9]{32}$")
@@ -49,12 +52,25 @@ def get_plan_analyst() -> Analyst:
         raise HTTPException(503, f"No vision provider configured: {exc}") from exc
 
 
+@lru_cache(maxsize=1)
+def _image_router_from_env() -> ModelRouter:
+    return ModelRouter.from_env()
+
+
+def get_image_router() -> ModelRouter:
+    try:
+        return _image_router_from_env()
+    except NoProvidersConfigured as exc:
+        raise HTTPException(503, f"No image providers configured: {exc}") from exc
+
+
 def build_router(
     *,
     signed_in: Callable,
     charge: Callable,
     storage_dir: Path,
     analyst_dependency: Callable = get_plan_analyst,
+    router_dependency: Callable = get_image_router,
 ) -> APIRouter:
     router = APIRouter(prefix="/floorplans", tags=["floor plans"])
     plans_dir = Path(storage_dir) / "floorplans"
@@ -200,6 +216,69 @@ def build_router(
                           or any(f.id == i.piece and f.room == room_id for f in result.layout.furniture)]
         body["attempts"] = result.attempts
         return body
+
+    def _room_of(layout, room_id: str):
+        for room in layout.rooms:
+            if room.id == room_id:
+                return room
+        raise HTTPException(404, "Room not found in this plan.")
+
+    def _stamped(url: str, path: Path) -> str:
+        return f"{url}?v={int(path.stat().st_mtime)}"  # so the browser shows the new picture after a redraw
+
+    @router.post("/{plan_id}/rooms/{room_id}/sketch")
+    def draw_sketch(plan_id: str, room_id: str, user=Depends(signed_in)):
+        """Draw the room from above exactly as the saved layout says. Free, and no AI is involved."""
+        record = _load_owned(plan_id, user)
+        layout = clean_layout(record["layout"])
+        _room_of(layout, room_id)
+        path = plans_dir / plan_id / f"sketch-{room_id}.png"
+        render_topdown(layout, room_id).save(path, format="PNG")
+        return {"sketch_url": _stamped(f"/files/floorplans/{plan_id}/sketch-{room_id}.png", path)}
+
+    @router.post("/{plan_id}/rooms/{room_id}/render")
+    async def render_room(
+        plan_id: str,
+        room_id: str,
+        data: dict = Body(...),
+        image_router: ModelRouter = Depends(router_dependency),
+        user=Depends(signed_in),
+    ):
+        """Dress the drawn room in a style with the image model. The layout is kept by instruction only,
+        so the plain drawing comes back too, to compare against. Charged up front, refunded on failure."""
+        record = _load_owned(plan_id, user)
+        layout = clean_layout(record["layout"])
+        _room_of(layout, room_id)
+        mode, style = str(data.get("mode") or "interior"), str(data.get("style") or "")
+        palette, colours = str(data.get("palette") or "auto"), data.get("colours") or ""
+        try:  # check every choice before spending anything
+            validate_request(mode, style, "room")
+            palette_instruction(palette, colours)
+        except (StyleNotFound, InvalidRoomType, InvalidPalette) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+        cost = accounts.COSTS[TOPDOWN_KEY]
+        ref = f"{plan_id}:{room_id}"
+        charge(user, cost, TOPDOWN_KEY, ref)
+        try:
+            result = await run_in_threadpool(style_room, layout, room_id, mode, style, image_router, palette, colours)
+        except Exception as exc:
+            accounts.credit(user.id, cost, "refund", ref)
+            if isinstance(exc, AllProvidersFailed):
+                raise HTTPException(502, "The picture could not be made. Your credits have been refunded.") from exc
+            raise
+
+        folder = plans_dir / plan_id
+        sketch, styled = folder / f"sketch-{room_id}.png", folder / f"render-{room_id}.png"
+        result.sketch.save(sketch, format="PNG")
+        result.image.convert("RGB").save(styled, format="PNG")
+        base = f"/files/floorplans/{plan_id}"
+        return {
+            "sketch_url": _stamped(f"{base}/sketch-{room_id}.png", sketch),
+            "image_url": _stamped(f"{base}/render-{room_id}.png", styled),
+            "provider": result.provider,
+            "seconds": round(result.seconds, 1),
+        }
 
     @router.delete("/{plan_id}", status_code=204)
     def delete_floorplan(plan_id: str, user=Depends(signed_in)):

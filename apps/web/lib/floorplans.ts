@@ -151,6 +151,38 @@ export const saveFloorplan = (id: string, layout: Layout, name?: string) =>
     body: JSON.stringify({ layout, name }),
   });
 
+export type RoomIssue = { piece: string | null; kind: string; message: string };
+export type FurnishResult = FloorPlan & { issues: RoomIssue[]; attempts: number };
+export type RoomRender = { sketch_url: string; image_url: string; provider: string; seconds: number };
+
+const jsonBody = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** The room drawn from above exactly as saved. Free. */
+export const drawSketch = (id: string, roomId: string) =>
+  send<{ sketch_url: string }>(`/floorplans/${id}/rooms/${roomId}/sketch`, { method: "POST" });
+
+/** Ask for furniture in one room. Uses credits (refunded if it fails). */
+export async function furnishRoom(id: string, roomId: string, style: string): Promise<FurnishResult> {
+  try {
+    return await send<FurnishResult>(`/floorplans/${id}/rooms/${roomId}/furnish`, jsonBody({ style }));
+  } finally {
+    creditsChanged();
+  }
+}
+
+/** Dress the drawn room in a style. Uses credits (refunded if it fails). */
+export async function renderRoom(id: string, roomId: string, mode: string, style: string): Promise<RoomRender> {
+  try {
+    return await send<RoomRender>(`/floorplans/${id}/rooms/${roomId}/render`, jsonBody({ mode, style }));
+  } finally {
+    creditsChanged();
+  }
+}
+
 export const deleteFloorplan = (id: string) => send<void>(`/floorplans/${id}`, { method: "DELETE" });
 
 /* ---------- checks shown before the user confirms a layout ---------- */

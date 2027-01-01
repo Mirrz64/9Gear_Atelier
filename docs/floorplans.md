@@ -88,3 +88,12 @@ Code: `packages/engine/src/atelier_engine/topdown.py`.
   remove the labels. It returns the drawing and the styled picture together.
 The model can still drift from the layout, since the instruction is a request and not a guarantee. Always show
 the drawing next to the styled picture, and don't present the styled one as measured.
+
+### Routes for the top-down pictures
+| Method | Path | What it does | Credits |
+|---|---|---|---|
+| POST | `/floorplans/{id}/rooms/{room_id}/sketch` | Draw the room from above exactly as saved; no AI | free |
+| POST | `/floorplans/{id}/rooms/{room_id}/render` | `{"mode": "interior", "style": "scandinavian"}`: dress the drawing in a style | `ATELIER_CREDITS_TOPDOWN` (default 2), refunded on failure |
+
+Pictures are saved in the plan's folder as `sketch-<room>.png` and `render-<room>.png` (one of each per room, replaced
+when redrawn) and are deleted with the plan. The web app shows both next to each other on the plan's **Furnish** tab.

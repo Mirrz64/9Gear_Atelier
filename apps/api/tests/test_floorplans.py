@@ -59,10 +59,13 @@ def make_client(tmp_path):
         except accounts.InsufficientCredits as exc:
             raise HTTPException(402, str(exc)) from exc
 
-    def build(analyst):
+    def build(analyst, image_router=None):
         app = FastAPI()
         app.include_router(
-            build_router(signed_in=signed_in, charge=charge, storage_dir=tmp_path, analyst_dependency=lambda: analyst)
+            build_router(
+                signed_in=signed_in, charge=charge, storage_dir=tmp_path, analyst_dependency=lambda: analyst,
+                router_dependency=lambda: image_router,
+            )
         )
         return TestClient(app)
 
@@ -221,3 +224,83 @@ def test_other_peoples_plans_cannot_be_furnished(make_client):
     plan_id = upload(client).json()["id"]
     res = client.post(f"/floorplans/{plan_id}/rooms/lounge/furnish", json={}, headers={"x-user": "u2"})
     assert res.status_code == 404
+
+
+# ---------- top-down drawing and styled render ----------
+
+class FakeImageRouter:
+    def __init__(self, fail=False):
+        self.fail, self.calls = fail, []
+
+    def edit(self, image, prompt):
+        self.calls.append(prompt)
+        if self.fail:
+            from atelier_engine import AllProvidersFailed
+
+            raise AllProvidersFailed([])
+        return SimpleNamespace(image=Image.new("RGB", (64, 64), "white"), provider="fake", seconds=1.26, attempts=[])
+
+
+def test_sketch_is_free_and_saved(make_client, tmp_path):
+    client = make_client(FakeAnalyst())
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/rooms/lounge/sketch", headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    url = res.json()["sketch_url"]
+    assert url.startswith(f"/files/floorplans/{plan_id}/sketch-lounge.png")
+    assert (tmp_path / "floorplans" / plan_id / "sketch-lounge.png").exists()
+    assert accounts.balance("u1") == before
+
+
+def test_sketch_of_an_unknown_room_or_someone_elses_plan_is_a_404(make_client):
+    client = make_client(FakeAnalyst())
+    plan_id = upload(client).json()["id"]
+    assert client.post(f"/floorplans/{plan_id}/rooms/ghost/sketch", headers={"x-user": "u1"}).status_code == 404
+    assert client.post(f"/floorplans/{plan_id}/rooms/lounge/sketch", headers={"x-user": "u2"}).status_code == 404
+
+
+def test_styled_render_charges_and_returns_both_pictures(make_client, tmp_path):
+    fake = FakeImageRouter()
+    client = make_client(FakeAnalyst(), fake)
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/rooms/lounge/render",
+                      json={"mode": "interior", "style": "scandinavian"}, headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["provider"] == "fake" and body["seconds"] == 1.3
+    assert "render-lounge.png" in body["image_url"] and "sketch-lounge.png" in body["sketch_url"]
+    assert (tmp_path / "floorplans" / plan_id / "render-lounge.png").exists()
+    assert "Scandinavian" in fake.calls[0]
+    assert accounts.balance("u1") == before - accounts.COSTS["topdown_render"]
+
+
+def test_bad_style_is_rejected_before_charging(make_client):
+    fake = FakeImageRouter()
+    client = make_client(FakeAnalyst(), fake)
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/rooms/lounge/render",
+                      json={"mode": "interior", "style": "nonsense"}, headers={"x-user": "u1"})
+    assert res.status_code == 422
+    assert fake.calls == [] and accounts.balance("u1") == before
+
+
+def test_failed_render_is_refunded(make_client):
+    client = make_client(FakeAnalyst(), FakeImageRouter(fail=True))
+    plan_id = upload(client).json()["id"]
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/rooms/lounge/render",
+                      json={"mode": "interior", "style": "scandinavian"}, headers={"x-user": "u1"})
+    assert res.status_code == 502 and "refunded" in res.json()["detail"]
+    assert accounts.balance("u1") == before
+
+
+def test_deleting_a_plan_removes_its_pictures(make_client, tmp_path):
+    client = make_client(FakeAnalyst(), FakeImageRouter())
+    plan_id = upload(client).json()["id"]
+    client.post(f"/floorplans/{plan_id}/rooms/lounge/render", json={"mode": "interior", "style": "scandinavian"},
+                headers={"x-user": "u1"})
+    assert client.delete(f"/floorplans/{plan_id}", headers={"x-user": "u1"}).status_code == 204
+    assert not (tmp_path / "floorplans" / plan_id).exists()
