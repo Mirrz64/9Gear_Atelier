@@ -5,7 +5,8 @@ import { CompareSlider } from "@/components/CompareSlider";
 import { ModeToggle } from "@/components/ModeToggle";
 import { ApiError, fileUrl, getStyles, MAX_UPLOAD_MB, type Mode, type StyleLibrary } from "@/lib/api";
 import {
-  deleteRoomPhoto, designRoomPhoto, uploadRoomPhoto, type FloorPlan, type RoomPhoto,
+  deleteRoomPhoto, designRoomPhoto,
+  placeFromDesign, uploadRoomPhoto, type FloorPlan, type RoomPhoto,
 } from "@/lib/floorplans";
 import styles from "@/app/floorplans/floorplans.module.css";
 
@@ -15,11 +16,13 @@ type Props = {
   dirty?: boolean;
   /** A new saved version of the plan came back from the server. */
   onPlan: (plan: FloorPlan) => void;
+  /** Furniture from a design was placed on the plan; show that room on the Furnish tab. */
+  onPlaced?: (roomId: string) => void;
 };
 
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
 
-export function RoomsPanel({ plan, dirty = false, onPlan }: Props) {
+export function RoomsPanel({ plan, dirty = false, onPlan, onPlaced }: Props) {
   const rooms = plan.layout.rooms;
   const photos = plan.photos ?? [];
   const floorName = (floor: number) => plan.layout.floors[floor] ?? `Floor ${floor + 1}`;
@@ -108,6 +111,20 @@ export function RoomsPanel({ plan, dirty = false, onPlan }: Props) {
     }
   }
 
+  async function place(photo: RoomPhoto, designId: string) {
+    setBusy(designId);
+    setMessage(null);
+    try {
+      const result = await placeFromDesign(plan.id, photo.id, designId);
+      onPlan(result);
+      onPlaced?.(result.room);
+    } catch (err) {
+      fail(err, "The furniture could not be placed on the plan.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (!rooms.length) return <p className="muted">Add rooms in the Check layout tab first, then come back to add photos.</p>;
 
   const known = new Set(rooms.map((r) => r.id));
@@ -134,6 +151,9 @@ export function RoomsPanel({ plan, dirty = false, onPlan }: Props) {
                 {d.style.replace(/_/g, " ")}
                 {d.variant ? ` · option ${d.variant}` : ""}
               </p>
+              <button type="button" className="secondary" disabled={busy !== null || dirty || !known.has(photo.room)} onClick={() => place(photo, d.id)}>
+                {busy === d.id ? "Placing…" : "Place this furniture on the plan"}
+              </button>
             </li>
           ))}
         </ul>

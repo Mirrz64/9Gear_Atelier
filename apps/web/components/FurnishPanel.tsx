@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RoomEditor, NEW_PIECES, turnPiece } from "@/components/RoomEditor";
+import { RoomEditor, NEW_PIECES, turnPiece, type OpeningRef } from "@/components/RoomEditor";
 import { StylePicker } from "@/components/StylePicker";
 import { ModeToggle } from "@/components/ModeToggle";
 import { ApiError, downloadImage, fileUrl, getStyles, type Mode, type StyleLibrary } from "@/lib/api";
 import {
-  checkRoom, furnishRoom, renderRoom, type FloorPlan, type Furniture, type Layout, type RoomCheck, type RoomRender,
+  checkRoom, furnishRoom, renderRoom, type FloorPlan, type Furniture, type Layout, type RoomCheck, type RoomRender, type Wall,
 } from "@/lib/floorplans";
 import styles from "@/app/floorplans/floorplans.module.css";
 
@@ -131,6 +131,63 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
     setPieceId(piece.id);
   }
 
+  const [opening, setOpening] = useState<OpeningRef | null>(null);
+  useEffect(() => setOpening(null), [roomId]);
+
+  const OPPOSITE: Record<Wall, Wall> = { n: "s", s: "n", w: "e", e: "w" };
+  const WALL_NAMES: Record<Wall, string> = { n: "top", s: "bottom", w: "left", e: "right" };
+  const wallLength = (wall: Wall) => (room && (wall === "n" || wall === "s") ? room.w : (room?.d ?? 0));
+
+  /** Move, resize or remove a door or window of this room, keeping it fully on its wall. */
+  function editOpening(ref: OpeningRef, patch: { offset?: number; width?: number; remove?: boolean }) {
+    if (!room || !check) return;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    if (ref.kind === "window") {
+      const current = check.windows.find((w) => w.index === ref.index);
+      const list = layout.windows ?? [];
+      if (!current || !list[ref.index]) return;
+      if (patch.remove) {
+        onEdit({ ...layout, windows: list.filter((_, i) => i !== ref.index) });
+        return;
+      }
+      const width = round(Math.min(Math.max(patch.width ?? current.width, 0.3), wallLength(current.wall)));
+      const offset = round(Math.min(Math.max(patch.offset ?? current.offset, width / 2), wallLength(current.wall) - width / 2));
+      onEdit({ ...layout, windows: list.map((w, i) => (i === ref.index ? { ...w, offset, width } : w)) });
+      setCheck((c) => c && { ...c, windows: c.windows.map((w) => (w.index === ref.index ? { ...w, offset, width } : w)) });
+      return;
+    }
+    const current = check.doors.find((d) => d.index === ref.index);
+    const door = layout.doors[ref.index];
+    if (!current || !door || patch.remove) return;
+    const width = round(Math.min(Math.max(patch.width ?? current.width, 0.6), Math.min(3.5, wallLength(current.wall))));
+    const offset = round(Math.min(Math.max(patch.offset ?? current.offset, width / 2), wallLength(current.wall) - width / 2));
+    let next = { ...door, wall: current.wall as Wall, offset, width };
+    if (door.a !== room.id) {
+      // The door's position is stored from the other room's side, so convert: opposite wall, and the same spot in
+      // that room's own coordinates.
+      const a = layout.rooms.find((r) => r.id === door.a);
+      if (!a) return;
+      const alongX = current.wall === "n" || current.wall === "s";
+      const world = (alongX ? room.x : room.z) + offset;
+      next = { ...door, wall: OPPOSITE[current.wall], offset: round(world - (alongX ? a.x : a.z)), width };
+    }
+    onEdit({ ...layout, doors: layout.doors.map((d, i) => (i === ref.index ? next : d)) });
+    setCheck((c) => c && { ...c, doors: c.doors.map((d) => (d.index === ref.index ? { ...d, offset, width } : d)) });
+  }
+
+  function addWindow(wall: Wall) {
+    if (!room) return;
+    const width = Math.min(1.2, wallLength(wall));
+    const fresh = { floor: room.floor, room: room.id, wall, offset: Math.round((wallLength(wall) / 2) * 100) / 100, width };
+    const list = layout.windows ?? [];
+    onEdit({ ...layout, windows: [...list, fresh] });
+    setOpening({ kind: "window", index: list.length });
+  }
+
+  const pickedOpening = opening
+    ? (opening.kind === "door" ? check?.doors : check?.windows)?.find((o) => o.index === opening.index) ?? null
+    : null;
+
   const picked = pieces.find((f) => f.id === pieceId) ?? null;
   const issues = check?.issues ?? [];
 
@@ -171,10 +228,13 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
             selectedId={pieceId}
             onSelect={setPieceId}
             onChange={setPieces}
+            opening={opening}
+            onOpening={setOpening}
+            onOpeningChange={editOpening}
           />
           <figcaption className="muted">
             Drawn exactly from your layout. Drag a piece to move it (hold Alt to skip snapping). Select one and press R to
-            turn it, or Delete to remove it. Press Confirm layout to keep your changes.
+            turn it, or Delete to remove it. Doors (brown) and windows (blue) can be dragged along their wall too. Press Confirm layout to keep your changes.
           </figcaption>
         </figure>
 
@@ -211,6 +271,34 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
         </button>
         <button type="button" className="text-button" disabled={!picked} onClick={() => picked && removePiece(picked.id)}>
           Remove
+        </button>
+      </div>
+
+      <div className={styles.pieceTools}>
+        <label className="field">
+          <span className="field__label">Add a window</span>
+          <select value="" onChange={(e) => e.target.value && addWindow(e.target.value as Wall)}>
+            <option value="">Choose a wall…</option>
+            {(["n", "e", "s", "w"] as Wall[]).map((w) => (
+              <option key={w} value={w}>
+                {WALL_NAMES[w]} wall
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="muted">
+          {pickedOpening && opening
+            ? `Selected: ${opening.kind} on the ${WALL_NAMES[pickedOpening.wall]} wall, ${pickedOpening.width.toFixed(2)} m wide`
+            : "Click a door or window to select it, then drag it or use the arrow keys."}
+        </span>
+        <button type="button" className="secondary" disabled={!opening || !pickedOpening} onClick={() => opening && pickedOpening && editOpening(opening, { width: pickedOpening.width + 0.1 })}>
+          Wider
+        </button>
+        <button type="button" className="secondary" disabled={!opening || !pickedOpening} onClick={() => opening && pickedOpening && editOpening(opening, { width: pickedOpening.width - 0.1 })}>
+          Narrower
+        </button>
+        <button type="button" className="text-button" disabled={opening?.kind !== "window"} onClick={() => opening && editOpening(opening, { remove: true })}>
+          Remove window
         </button>
       </div>
 

@@ -141,7 +141,19 @@ function Plan({ id }: { id: string }) {
           ) : tab === "3d" ? (
             <FloorplanViewer layout={layout} selectedId={selected} onSelect={setSelected} />
           ) : tab === "rooms" ? (
-            <RoomsPanel plan={plan} dirty={dirty} onPlan={setPlan} />
+            <RoomsPanel
+              plan={plan}
+              dirty={dirty}
+              onPlan={(p) => {
+                setPlan(p);
+                if (!dirty) setLayout(p.layout);
+              }}
+              onPlaced={(roomId) => {
+                setSelected(roomId);
+                setTab("furnish");
+                setMessage({ text: "Furniture from the design is on the plan as an estimate. Drag pieces to the exact spots." });
+              }}
+            />
           ) : (
             <FurnishPanel
               plan={plan}

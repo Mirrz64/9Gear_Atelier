@@ -14,7 +14,14 @@ type Props = {
   onSelect: (id: string | null) => void;
   /** The full, new list of furniture for this room. */
   onChange: (pieces: Furniture[]) => void;
+  /** The selected door or window, if any (doors and windows are picked by their index in the layout). */
+  opening?: OpeningRef | null;
+  onOpening?: (o: OpeningRef | null) => void;
+  /** A door or window moved along its wall, changed width, or (windows only) was removed. */
+  onOpeningChange?: (o: OpeningRef, patch: { offset?: number; width?: number; remove?: boolean }) => void;
 };
+
+export type OpeningRef = { kind: "door" | "window"; index: number };
 
 const STEP = 0.05; // metres a piece moves when dragged or nudged with the arrow keys
 const SNAP = 0.1; // how close an edge must get to a wall or another piece to jump onto it
@@ -32,6 +39,7 @@ const HAS_BACK = new Set(["bed", "sofa", "armchair", "chair", "dining_chair", "d
 const BACK_SIDE: Record<number, Wall> = { 0: "n", 90: "e", 180: "s", 270: "w" }; // opposite the way the front faces
 const DRAW_ORDER: Record<string, number> = { rug: 0, lamp: 2 };
 
+const sameRef = (a: OpeningRef, b: OpeningRef) => a.kind === b.kind && a.index === b.index;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), Math.max(lo, hi));
 
@@ -93,6 +101,13 @@ function place(p: Furniture, x: number, z: number, room: Room, others: Furniture
   return { ...p, x: snapAxis(x, p.w, room.w, xs), z: snapAxis(z, p.d, room.d, zs) };
 }
 
+/** Where a door or window's centre lands along its wall: kept fully on the wall, on the 5 cm grid unless Alt is held. */
+function openingOffset(along: number, width: number, wall: Wall, room: Room, snap: boolean): number {
+  const length = wall === "n" || wall === "s" ? room.w : room.d;
+  const value = snap ? Math.round(along / STEP) * STEP : along;
+  return r2(clamp(value, width / 2, length - width / 2));
+}
+
 function openingRect(wall: Wall, offset: number, width: number, depth: number, room: Room) {
   const lo = offset - width / 2;
   if (wall === "n") return { x: lo, y: -depth, w: width, h: depth };
@@ -109,10 +124,12 @@ function swingRect(wall: Wall, offset: number, width: number, room: Room) {
   return { x: room.w - SWING, y: lo, w: SWING, h: width };
 }
 
-export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelect, onChange }: Props) {
+export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelect, onChange, opening = null, onOpening, onOpeningChange }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const grab = useRef<{ id: string; dx: number; dz: number; moved: boolean } | null>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; z: number } | null>(null);
+  const openGrab = useRef<{ ref: OpeningRef; wall: Wall; width: number; moved: boolean } | null>(null);
+  const [openDrag, setOpenDrag] = useState<{ ref: OpeningRef; offset: number } | null>(null);
 
   const flagged = new Set(issues.map((i) => i.piece).filter((id): id is string => !!id));
   const shown = pieces.map((p) => (drag && drag.id === p.id ? { ...p, x: drag.x, z: drag.z } : p));
@@ -140,7 +157,27 @@ export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelec
     grab.current = { id: p.id, dx: at.x - p.x, dz: at.z - p.z, moved: false };
   }
 
+  function downOpening(e: PointerEvent<SVGElement>, ref: OpeningRef, wall: Wall, width: number) {
+    e.preventDefault();
+    e.stopPropagation();
+    svgRef.current?.setPointerCapture(e.pointerId);
+    svgRef.current?.focus();
+    onSelect(null);
+    onOpening?.(ref);
+    openGrab.current = { ref, wall, width, moved: false };
+  }
+
   function move(e: PointerEvent<SVGSVGElement>) {
+    const og = openGrab.current;
+    if (og) {
+      const at = toMetres(e);
+      if (!at) return;
+      const along = og.wall === "n" || og.wall === "s" ? at.x : at.z;
+      const next = openingOffset(along, og.width, og.wall, room, !e.altKey);
+      og.moved = true;
+      setOpenDrag({ ref: og.ref, offset: next });
+      return;
+    }
     const g = grab.current;
     const at = toMetres(e);
     if (!g || !at) return;
@@ -152,6 +189,13 @@ export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelec
   }
 
   function up() {
+    const og = openGrab.current;
+    if (og) {
+      openGrab.current = null;
+      if (og.moved && openDrag) onOpeningChange?.(og.ref, { offset: openDrag.offset });
+      setOpenDrag(null);
+      return;
+    }
     const g = grab.current;
     grab.current = null;
     if (!g || !drag || !g.moved) {
@@ -162,7 +206,37 @@ export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelec
     setDrag(null);
   }
 
+  function openingKey(e: KeyboardEvent<SVGSVGElement>): boolean {
+    if (!opening || !onOpeningChange) return false;
+    const list = opening.kind === "door" ? openings?.doors : openings?.windows;
+    const current = list?.find((o) => o.index === opening.index);
+    if (!current) return false;
+    const step = e.shiftKey ? 0.25 : 0.05;
+    const forward = e.key === "ArrowRight" || e.key === "ArrowDown";
+    const backward = e.key === "ArrowLeft" || e.key === "ArrowUp";
+    if (forward || backward) {
+      e.preventDefault();
+      onOpeningChange(opening, { offset: r2(current.offset + (forward ? step : -step)) });
+    } else if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      onOpeningChange(opening, { width: r2(current.width + 0.1) });
+    } else if (e.key === "-" || e.key === "_") {
+      e.preventDefault();
+      onOpeningChange(opening, { width: r2(current.width - 0.1) });
+    } else if ((e.key === "Delete" || e.key === "Backspace") && opening.kind === "window") {
+      e.preventDefault();
+      onOpening?.(null);
+      onOpeningChange(opening, { remove: true });
+    } else if (e.key === "Escape") {
+      onOpening?.(null);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   function key(e: KeyboardEvent<SVGSVGElement>) {
+    if (openingKey(e)) return;
     const p = pieces.find((q) => q.id === selectedId);
     if (!p) return;
     const step = e.shiftKey ? STEP * 5 : STEP;
@@ -185,6 +259,21 @@ export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelec
     }
   }
 
+  function renderOpening(ref: OpeningRef, wall: Wall, offset: number, width: number, fill: string) {
+    const r = openingRect(wall, offset, width, WALL, room);
+    const hit = openingRect(wall, offset, Math.max(width, 0.5), 0.36, room); // a bigger target than the drawn opening
+    const chosen = opening !== null && sameRef(opening, ref);
+    const key = `${ref.kind}-${ref.index}`;
+    return (
+      <g key={key} style={{ cursor: openDrag && sameRef(openDrag.ref, ref) ? "grabbing" : "grab" }}
+        onPointerDown={(e) => downOpening(e, ref, wall, width)}>
+        <title>{ref.kind === "door" ? "Door: drag along the wall to move it" : "Window: drag along the wall to move it"}</title>
+        <rect x={hit.x - (wall === "w" ? 0.12 : 0)} y={hit.y - (wall === "n" ? 0.12 : 0)} width={hit.w} height={hit.h} fill="#000" fillOpacity={0} />
+        <rect x={r.x} y={r.y} width={r.w} height={r.h} fill={fill} stroke={chosen ? "#1f6fb2" : "none"} strokeWidth={0.04} />
+      </g>
+    );
+  }
+
   return (
     <svg
       ref={svgRef}
@@ -192,11 +281,14 @@ export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelec
       viewBox={`${-PAD} ${-PAD} ${r2(room.w + PAD * 2)} ${r2(room.d + PAD * 2)}`}
       role="application"
       tabIndex={0}
-      aria-label={`${room.name} seen from above. Drag a piece to move it. With a piece selected, use the arrow keys to nudge it, R to turn it and Delete to remove it.`}
+      aria-label={`${room.name} seen from above. Drag a piece, door or window to move it. With a piece selected, use the arrow keys to nudge it, R to turn it and Delete to remove it.`}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      onPointerDown={() => onSelect(null)}
+      onPointerDown={() => {
+        onSelect(null);
+        onOpening?.(null);
+      }}
       onKeyDown={key}
     >
       <rect x={0} y={0} width={room.w} height={room.d} fill="#c4a482" />
@@ -205,13 +297,13 @@ export function RoomEditor({ room, pieces, openings, issues, selectedId, onSelec
         return <rect key={`swing-${i}`} x={s.x} y={s.y} width={s.w} height={s.h} fill="none" stroke="#a6763f" strokeWidth={0.015} strokeDasharray="0.06 0.05" />;
       })}
       <rect x={-WALL / 2} y={-WALL / 2} width={room.w + WALL} height={room.d + WALL} fill="none" stroke="#3a3532" strokeWidth={WALL} />
-      {openings?.doors.map((d, i) => {
-        const r = openingRect(d.wall, d.offset, d.width, WALL, room);
-        return <rect key={`door-${i}`} x={r.x} y={r.y} width={r.w} height={r.h} fill="#a6763f" />;
+      {openings?.doors.map((d) => {
+        const ref: OpeningRef = { kind: "door", index: d.index };
+        return renderOpening(ref, d.wall, openDrag && sameRef(openDrag.ref, ref) ? openDrag.offset : d.offset, d.width, "#a6763f");
       })}
-      {openings?.windows.map((w, i) => {
-        const r = openingRect(w.wall, w.offset, w.width, WALL, room);
-        return <rect key={`window-${i}`} x={r.x} y={r.y} width={r.w} height={r.h} fill="#7fb3d5" />;
+      {openings?.windows.map((w) => {
+        const ref: OpeningRef = { kind: "window", index: w.index };
+        return renderOpening(ref, w.wall, openDrag && sameRef(openDrag.ref, ref) ? openDrag.offset : w.offset, w.width, "#7fb3d5");
       })}
 
       {ordered.map((p) => {

@@ -188,8 +188,9 @@ export const drawSketch = (id: string, roomId: string) =>
 
 export type RoomCheck = {
   issues: RoomIssue[];
-  doors: { wall: Wall; offset: number; width: number }[];
-  windows: { wall: Wall; offset: number; width: number }[];
+  /** `index` is the opening's place in layout.doors / layout.windows, so it can be edited. */
+  doors: { index: number; wall: Wall; offset: number; width: number }[];
+  windows: { index: number; wall: Wall; offset: number; width: number }[];
 };
 
 /** Check the furniture in one room as it is on screen, saved or not. Free. */
@@ -232,6 +233,17 @@ export async function designRoomPhoto(
 ): Promise<FloorPlan & { failed: number }> {
   try {
     return await send<FloorPlan & { failed: number }>(`/floorplans/${id}/photos/${photoId}/design`, jsonBody(input));
+  } finally {
+    creditsChanged();
+  }
+}
+
+/** Read a finished design and place its furniture on the plan (an estimate the person can drag). Uses credits. */
+export async function placeFromDesign(id: string, photoId: string, designId: string): Promise<FloorPlan & { room: string }> {
+  try {
+    return await send<FloorPlan & { room: string }>(`/floorplans/${id}/photos/${photoId}/designs/${designId}/place`, {
+      method: "POST",
+    });
   } finally {
     creditsChanged();
   }

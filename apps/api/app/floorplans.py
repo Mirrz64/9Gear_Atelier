@@ -22,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from atelier_engine import (
     AllProvidersFailed, Analyst, FloorplanError, InvalidImage, InvalidPalette, InvalidRoomType, ModelRouter,
     InvalidVariations, NoProvidersConfigured, ProviderError, ProviderNotConfigured, StyleNotFound, check_layout,
-    check_room, check_variations, clean_layout, door_spots, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
+    check_room, check_variations, clean_layout, door_openings, door_spots, furnish_from_design, furnish_room, generate_designs, load_image, palette_instruction, read_floorplan, render_topdown, style_room, validate_request,
 )
 from atelier_engine.providers import OpenAIAnalyst
 
@@ -32,6 +32,8 @@ COST_KEY = "floorplan"
 accounts.COSTS.setdefault(COST_KEY, int(os.getenv("ATELIER_CREDITS_FLOORPLAN", "5")))
 FURNISH_KEY = "furnish_room"
 accounts.COSTS.setdefault(FURNISH_KEY, int(os.getenv("ATELIER_CREDITS_FURNISH", "4")))
+PLACE_KEY = "place_from_design"
+accounts.COSTS.setdefault(PLACE_KEY, int(os.getenv("ATELIER_CREDITS_PLACE", "3")))
 TOPDOWN_KEY = "topdown_render"
 accounts.COSTS.setdefault(TOPDOWN_KEY, int(os.getenv("ATELIER_CREDITS_TOPDOWN", "3")))
 
@@ -341,6 +343,58 @@ def build_router(
         body["failed"] = failed
         return body
 
+    @router.post("/{plan_id}/photos/{photo_id}/designs/{design_id}/place")
+    async def place_from_design(
+        plan_id: str,
+        photo_id: str,
+        design_id: str,
+        analyst: Analyst = Depends(analyst_dependency),
+        user=Depends(signed_in),
+    ):
+        """Read a finished design of a room and place its furniture on the plan, so the plan matches the design.
+        The pieces are estimates from a picture; they replace the furniture in that room and can be dragged
+        to the exact spot afterwards."""
+        record = _load_owned(plan_id, user)
+        photo = _photo(record, photo_id)
+        design = next((d for d in photo.get("designs", []) if d.get("id") == design_id), None)
+        if design is None:
+            raise HTTPException(404, "Design not found for this photo.")
+        layout = clean_layout(record["layout"])
+        room_id = photo["room"]
+        if room_id not in {r.id for r in layout.rooms}:
+            raise HTTPException(409, "This photo's room is no longer in the plan.")
+        path = (Path(storage_dir) / str(design.get("image_url", "")).removeprefix("/files/")).resolve()
+        if not path.is_relative_to(Path(storage_dir).resolve()) or not path.is_file():
+            raise HTTPException(404, "The design picture could not be found.")
+        try:
+            picture = load_image(path.read_bytes())
+        except InvalidImage as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+        cost = accounts.COSTS[PLACE_KEY]
+        ref = f"{plan_id}:{design_id}"
+        charge(user, cost, PLACE_KEY, ref)
+        try:
+            result = await run_in_threadpool(furnish_from_design, layout, room_id, picture, analyst)
+        except Exception as exc:
+            accounts.credit(user.id, cost, "refund", ref)
+            if isinstance(exc, FloorplanError):
+                raise HTTPException(502, f"{exc} Your credits have been refunded.") from exc
+            if isinstance(exc, ProviderError):
+                raise HTTPException(502, "The design could not be read. Your credits have been refunded.") from exc
+            raise
+
+        record["layout"] = result.layout.to_dict()
+        record.setdefault("placed_from", {})[room_id] = {"photo": photo_id, "design": design_id}
+        record["updated_at"] = time.time()
+        _write(record)
+        body = _public(record)
+        body["issues"] = [vars(i) for i in check_layout(result.layout) if i.piece is None
+                          or any(f.id == i.piece and f.room == room_id for f in result.layout.furniture)]
+        body["attempts"] = result.attempts
+        body["room"] = room_id
+        return body
+
     @router.post("/{plan_id}/rooms/{room_id}/check")
     async def check(plan_id: str, room_id: str, data: dict = Body(default_factory=dict), user=Depends(signed_in)):
         """Check a room's furniture as the person has it on screen (saved or not). Free, saves nothing.
@@ -353,8 +407,9 @@ def build_router(
         room = _room_of(layout, room_id)
         return {
             "issues": [vars(i) for i in check_room(layout, room_id)],
-            "doors": [{"wall": w, "offset": o, "width": wd} for w, o, wd in door_spots(layout, room)],
-            "windows": [{"wall": w.wall, "offset": w.offset, "width": w.width} for w in layout.windows if w.room == room_id],
+            "doors": [{"index": i, "wall": w, "offset": o, "width": wd} for i, w, o, wd in door_openings(layout, room)],
+            "windows": [{"index": i, "wall": w.wall, "offset": w.offset, "width": w.width}
+                        for i, w in enumerate(layout.windows) if w.room == room_id],
         }
 
     def _room_of(layout, room_id: str):

@@ -110,10 +110,15 @@ def _auto_wall(room: Room, other: Room | None, floor_rooms: list[Room]) -> tuple
 
 def door_spots(layout: Layout, room: Room) -> list[tuple[str, float, float]]:
     """(wall, offset along that wall, width) for every door that opens into this room."""
+    return [(wall, offset, width) for _, wall, offset, width in door_openings(layout, room)]
+
+
+def door_openings(layout: Layout, room: Room) -> list[tuple[int, str, float, float]]:
+    """(index in layout.doors, wall, offset along that wall, width) for every door that opens into this room."""
     floor_rooms = [r for r in layout.rooms if r.floor == room.floor]
     by_id = {r.id: r for r in layout.rooms}
     spots = []
-    for door in layout.doors:
+    for index, door in enumerate(layout.doors):
         if room.id not in (door.a, door.b):
             continue
         if door.a == room.id:
@@ -132,7 +137,7 @@ def door_spots(layout: Layout, room: Room) -> list[tuple[str, float, float]]:
             else:
                 spot = _auto_wall(room, a, floor_rooms)
         if spot:
-            spots.append((spot[0], spot[1], door.width or DEFAULT_DOOR_WIDTH))
+            spots.append((index, spot[0], spot[1], door.width or DEFAULT_DOOR_WIDTH))
     return spots
 
 
@@ -388,7 +393,8 @@ def room_sketch(layout: Layout, room_id: str, px_per_m: int = 100) -> Image.Imag
     return img
 
 
-def build_furnish_prompt(layout: Layout, room_id: str, style: str, issues: list[Issue] | None = None) -> str:
+def build_furnish_prompt(layout: Layout, room_id: str, style: str, issues: list[Issue] | None = None,
+                          from_picture: bool = False) -> str:
     room = _room(layout, room_id)
     doors = ", ".join(f"{_NAMES[w]} wall at {o:.2f} m ({wd:.2f} m wide)" for w, o, wd in door_spots(layout, room)) or "none"
     windows = ", ".join(
@@ -399,8 +405,17 @@ def build_furnish_prompt(layout: Layout, room_id: str, style: str, issues: list[
     if issues:
         problems = "\nYour last attempt had these problems. Fix every one and keep what was fine:\n" + "\n".join(
             f"- {i.message}" for i in issues) + "\n"
-    return f"""You are laying out furniture in one room, seen from above. The attached drawing shows the room
-(brown = doors, blue = windows, grey boxes = furniture already placed).
+    if from_picture:
+        intro = """The attached picture is a finished design of one room, seen from a normal eye-level view.
+Work out where each piece of furniture you can see stands on the floor plan of that room, seen from above,
+and list it. Positions from a picture are estimates, so place each piece against the wall or in the part of
+the room where it appears. The picture does not say which wall the camera faces; choose the turn that best
+matches the doors and windows listed below (a window or door you can see must sit on the wall that has one).
+List only furniture you can actually see, with realistic sizes; do not invent extra pieces."""
+    else:
+        intro = """You are laying out furniture in one room, seen from above. The attached drawing shows the room
+(brown = doors, blue = windows, grey boxes = furniture already placed)."""
+    return f"""{intro}
 
 Room: "{room.name}", a {room.kind} that is {room.w:.2f} m wide (left to right) and {room.d:.2f} m deep (top to bottom).
 Style: {_clean(style, 80) or "modern"}.
@@ -446,15 +461,16 @@ def _merge(layout: Layout, room_id: str, reply: str) -> Layout:
     return clean_layout(current)
 
 
-def furnish_room(layout: Layout, room_id: str, style: str, analyst: Analyst) -> Furnishing:
+def _furnish_loop(layout: Layout, room_id: str, ask) -> Furnishing:
     """Ask for a furnished room, check it, and send any problems back up to MAX_REPAIRS times.
-    Returns the best attempt with whatever issues remain, so the person can fix those by hand."""
+    Returns the best attempt with whatever issues remain, so the person can fix those by hand.
+    `ask(working_layout, issues)` returns the model's raw reply."""
     _room(layout, room_id)
     best: Furnishing | None = None
     issues: list[Issue] | None = None
     working = layout  # after a failed attempt the model sees its own attempt and the problems with it
     for attempt in range(1, MAX_REPAIRS + 2):
-        reply = analyst.describe(room_sketch(working, room_id), build_furnish_prompt(working, room_id, style, issues))
+        reply = ask(working, issues)
         try:
             candidate = tidy_room(_merge(working, room_id, reply), room_id)
         except FloorplanError:
@@ -470,3 +486,21 @@ def furnish_room(layout: Layout, room_id: str, style: str, analyst: Analyst) -> 
     if best is None:
         raise FloorplanError("No furniture layout could be read for this room.")
     return best
+
+
+def furnish_room(layout: Layout, room_id: str, style: str, analyst: Analyst) -> Furnishing:
+    """Ask for a furnished room, check it, and send any problems back up to MAX_REPAIRS times."""
+    return _furnish_loop(
+        layout, room_id,
+        lambda working, issues: analyst.describe(room_sketch(working, room_id), build_furnish_prompt(working, room_id, style, issues)),
+    )
+
+
+def furnish_from_design(layout: Layout, room_id: str, design: Image.Image, analyst: Analyst) -> Furnishing:
+    """Read a finished design picture of a room and place the furniture in it on the plan. The pieces are
+    estimates from a perspective view; they go through the same checks as a suggested layout and the person
+    can drag them to the exact spot afterwards. Furniture already placed in this room is replaced."""
+    return _furnish_loop(
+        layout, room_id,
+        lambda working, issues: analyst.describe(design, build_furnish_prompt(working, room_id, "", issues, from_picture=True)),
+    )

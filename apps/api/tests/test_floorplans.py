@@ -322,6 +322,7 @@ def test_checking_a_room_is_free_reports_issues_and_door_positions(make_client):
     body = res.json()
     assert any(i["kind"] == "overlap" for i in body["issues"])
     assert isinstance(body["doors"], list) and isinstance(body["windows"], list)
+    assert all("index" in d for d in body["doors"]) and body["doors"], "doors carry their index so they can be edited"
     assert accounts.balance("u1") == before  # free
     saved = client.get(f"/floorplans/{plan['id']}", headers={"x-user": "u1"}).json()
     assert saved["layout"]["furniture"] == []  # nothing was saved
@@ -407,3 +408,53 @@ def test_a_failed_design_is_refunded_and_a_bad_style_costs_nothing(make_client):
                       json={"mode": "interior", "style": "modern", "variations": 1}, headers={"x-user": "u1"})
     assert res.status_code == 502
     assert accounts.balance("u1") == before
+
+
+# ---------- placing a finished design's furniture on the plan ----------
+
+def design_on_disk(tmp_path):
+    """A saved_design that also writes a real picture, so the plan can read it back."""
+    def save(result, user, batch_id):
+        design_id = uuid.uuid4().hex
+        folder = tmp_path / design_id
+        folder.mkdir()
+        (folder / "design.png").write_bytes(png())
+        return {"id": design_id, "image_url": f"/files/{design_id}/design.png", "original_url": "",
+                "mode": result.mode, "style": result.style, "variant": result.variant,
+                "palette": result.palette, "created_at": 1.0}
+    return save
+
+
+def designed_photo(client, tmp_path_unused=None):
+    plan_id = upload(client).json()["id"]
+    photo_id = add_photo(client, plan_id).json()["photos"][0]["id"]
+    body = client.post(f"/floorplans/{plan_id}/photos/{photo_id}/design",
+                       json={"mode": "interior", "style": "modern", "variations": 1}, headers={"x-user": "u1"}).json()
+    return plan_id, photo_id, body["photos"][0]["designs"][0]["id"]
+
+
+def test_placing_a_designs_furniture_charges_once_and_updates_the_plan(make_client, tmp_path):
+    analyst = FakeAnalyst(json.dumps(PLAN))
+    client = make_client(analyst, FakeImageRouter(), save_design=design_on_disk(tmp_path))
+    plan_id, photo_id, design_id = designed_photo(client)
+    analyst.reply = json.dumps(FURNITURE)
+    before = accounts.balance("u1")
+    res = client.post(f"/floorplans/{plan_id}/photos/{photo_id}/designs/{design_id}/place", headers={"x-user": "u1"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert {f["type"] for f in body["layout"]["furniture"]} == {"sofa", "tv_unit"}
+    assert body["room"] == "lounge" and "issues" in body
+    assert accounts.balance("u1") == before - accounts.COSTS["place_from_design"]
+
+
+def test_a_failed_read_of_a_design_is_refunded_and_strangers_get_nothing(make_client, tmp_path):
+    analyst = FakeAnalyst(json.dumps(PLAN))
+    client = make_client(analyst, FakeImageRouter(), save_design=design_on_disk(tmp_path))
+    plan_id, photo_id, design_id = designed_photo(client)
+    url = f"/floorplans/{plan_id}/photos/{photo_id}/designs/{design_id}/place"
+    before = accounts.balance("u1")
+    analyst.fail = True
+    assert client.post(url, headers={"x-user": "u1"}).status_code == 502
+    assert accounts.balance("u1") == before
+    assert client.post(url.replace(design_id, "nope"), headers={"x-user": "u1"}).status_code == 404
+    assert client.post(url, headers={"x-user": "u2"}).status_code == 404
