@@ -56,7 +56,7 @@ const UNREACHABLE =
   "Can't reach the design server. Check that the API is running on port 8000, then reload.";
 
 /** fetch() to our API with the signed-in user's token attached. */
-async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+export async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const token = await accessToken();
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -81,7 +81,7 @@ export function fileUrl(path: string): string {
   return `${API_URL}${path}`;
 }
 
-async function errorFrom(res: Response): Promise<ApiError> {
+export async function errorFrom(res: Response): Promise<ApiError> {
   let detail: unknown;
   try {
     detail = (await res.json()).detail;
@@ -176,6 +176,7 @@ export type DeletedAccount = {
   deleted: boolean;
   designs_removed: number;
   floor_plans_removed: number;
+  fashion_profiles_removed?: number;
   sign_in_removed: boolean;
   note: string;
 };

@@ -68,7 +68,8 @@ function Account() {
         <h1 className="page-title">Your account has been deleted</h1>
         <p>
           We removed {deleted.designs_removed} design{deleted.designs_removed === 1 ? "" : "s"} and{" "}
-          {deleted.floor_plans_removed} floor plan{deleted.floor_plans_removed === 1 ? "" : "s"}, along with your photos,
+          {deleted.floor_plans_removed} floor plan{deleted.floor_plans_removed === 1 ? "" : "s"} and {deleted.fashion_profiles_removed ?? 0} fashion profile
+          {deleted.fashion_profiles_removed === 1 ? "" : "s"}, along with your photos,
           studio settings and email address. {deleted.note}
         </p>
         {!deleted.sign_in_removed && (
@@ -88,7 +89,7 @@ function Account() {
   return (
     <div className="shell">
       <header className="masthead">
-        <Link href="/design" className="wordmark">
+        <Link href="/" className="wordmark">
           9Gear Atelier
         </Link>
         <AccountBar current="account" />
@@ -105,7 +106,8 @@ function Account() {
         <h2 id="download-h">Download your data</h2>
         <p>
           Get everything we hold about you in one file: your account, credit history, orders, designs with their quotes,
-          floor plans and studio settings. Pictures are listed by link and stay available while your account exists.
+          floor plans, studio settings, fashion profiles and wardrobes. Room pictures are listed by link and stay available
+          while your account exists.
         </p>
         <button type="button" className="secondary" disabled={busy !== null} onClick={download}>
           {busy === "download" ? "Preparing…" : "Download my data"}
@@ -115,7 +117,8 @@ function Account() {
       <section aria-labelledby="delete-h">
         <h2 id="delete-h">Delete your account</h2>
         <p>
-          This permanently removes your designs, floor plans, room photos, studio settings and email address. It can&apos;t
+          This permanently removes your designs, floor plans, room photos, studio settings, fashion profiles, wardrobes,
+          body photos and email address. It can&apos;t
           be undone. Payment records are kept without your email, because we have to keep them for accounting. Any credits
           you have left are lost.
         </p>

@@ -16,14 +16,14 @@ export default function LoginPage() {
   useEffect(() => {
     setSigningUp(new URLSearchParams(window.location.search).get("mode") === "signup");
     if (!supabase) {
-      router.replace("/design"); // local dev mode has no sign-in
+      router.replace("/"); // local dev mode has no sign-in
       return;
     }
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) router.replace("/design");
+      if (data.session) router.replace("/");
     });
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) router.replace("/design");
+      if (session) router.replace("/");
     });
     return () => data.subscription.unsubscribe();
   }, [router]);
@@ -58,7 +58,7 @@ export default function LoginPage() {
         <Link href="/" className="wordmark">
           9Gear Atelier
         </Link>
-        <p className="masthead__line">Design any room or venue from a photo.</p>
+        <p className="masthead__line">Fashion and interiors, designed around you.</p>
 
         {sent ? (
           <div className="login__sent" role="status">

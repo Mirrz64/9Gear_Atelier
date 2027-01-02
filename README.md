@@ -4,6 +4,12 @@ AI design tool for interior designers and event decorators, by 9Gear Tech.
 Upload a photo of a room or venue, pick a style, and get a designed version
 that keeps the real space intact.
 
+## Fashion (in progress)
+
+The home page has two products: fashion (`/fashion`) and interior decor (`/interiors`, shown as
+"Coming soon" unless `NEXT_PUBLIC_INTERIORS_OPEN=1`). Fashion has its own code (`apps/api/app/fashion`),
+its own database and a private photo folder under `ATELIER_DATA_DIR/fashion`. Include that folder in backups.
+
 ## Repo layout
 
 | Folder | What lives there |

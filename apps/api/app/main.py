@@ -35,6 +35,7 @@ from atelier_engine import (
 from atelier_engine.colours import colour_name
 
 from app import accounts, contracts, feedback, projects
+from app.fashion import routes as fashion_routes, store as fashion
 from app.ratelimit import limiter
 from app.auth import User, current_user
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
@@ -75,6 +76,7 @@ def _production_checks() -> None:
 _production_checks()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 accounts.init(DATA_DIR / "atelier.db")
+fashion.init(DATA_DIR)
 
 
 def _int_env(name: str, default: int) -> int:
@@ -203,6 +205,14 @@ def get_video_provider() -> VideoProvider:
         return _video_from_env()
     except ProviderNotConfigured as exc:
         raise HTTPException(503, f"No video provider configured: {exc}") from exc
+
+
+@app.exception_handler(fashion.FashionError)
+def fashion_error(request: Request, exc: fashion.FashionError):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+
+app.include_router(fashion_routes.build_router(own_signed_in, MAX_UPLOAD_BYTES))
 
 
 @app.get("/", include_in_schema=False)
@@ -1177,6 +1187,7 @@ def export_my_data(user: User = Depends(own_signed_in)):
     body["studio"] = studio
     body["other_studios"] = [_read_json(f / "studio.json") for f in (_studio_folder(user.id) / "more").glob("*")]
     body["projects"] = _read_json(_studio_folder(user.id) / "projects.json") or []
+    body["fashion_profiles"] = fashion.export_owner(user.id)
     return JSONResponse(body, headers={"Content-Disposition": 'attachment; filename="9gear-atelier-my-data.json"'})
 
 
@@ -1209,12 +1220,14 @@ def delete_my_account(data: dict = Body(default_factory=dict), user: User = Depe
     for folder, _ in designs + plans:
         shutil.rmtree(folder, ignore_errors=True)
     shutil.rmtree(_studio_folder(user.id), ignore_errors=True)
+    fashion_removed = fashion.erase_owner(user.id)
     accounts.erase_user(user.id)
     log.info("Deleted account %s: %d designs, %d floor plans", user.id, len(designs), len(plans))
     return {
         "deleted": True,
         "designs_removed": len(designs),
         "floor_plans_removed": len(plans),
+        "fashion_profiles_removed": fashion_removed,
         "sign_in_removed": _remove_sign_in(user.id),
         "note": "Payment records are kept for accounting, without your email address.",
     }

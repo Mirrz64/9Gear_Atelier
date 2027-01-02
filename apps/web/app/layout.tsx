@@ -7,7 +7,7 @@ const body = Figtree({ subsets: ["latin"], variable: "--font-body" });
 
 export const metadata: Metadata = {
   title: "9Gear Atelier",
-  description: "Design any room or venue from a photo.",
+  description: "Fashion and interiors, designed around you.",
 };
 
 export const viewport: Viewport = {

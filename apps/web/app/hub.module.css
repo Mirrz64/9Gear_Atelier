@@ -1,0 +1,94 @@
+.hub {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.bar nav {
+  display: flex;
+  gap: 16px;
+}
+
+.bar a:not(:first-child),
+.bar nav a {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.title {
+  margin: 48px 0 8px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(1.9rem, 6vw, 3rem);
+  line-height: 1.15;
+}
+
+.lede {
+  margin: 0 0 32px;
+  color: var(--ink-soft);
+  font-size: var(--step-1);
+}
+
+.tiles {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 320px;
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  text-decoration: none;
+}
+
+.tile h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--step-2);
+}
+
+.tile p {
+  margin: 0;
+}
+
+.fashion {
+  composes: tile;
+  background: linear-gradient(160deg, #6b2d5c, #2c1330);
+  color: #fdf6f0;
+}
+
+.interiors {
+  composes: tile;
+  background: linear-gradient(160deg, #3d5258, #1e2a2f);
+  color: #fafbf9;
+}
+
+.soon {
+  composes: tile;
+  background: var(--paper);
+  border: 1.5px dashed var(--line);
+  color: var(--ink-soft);
+}
+
+.go {
+  font-weight: 700;
+}
+
+.foot {
+  margin-top: 32px;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
