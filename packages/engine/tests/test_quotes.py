@@ -98,3 +98,17 @@ def test_the_decor_list_prompt_offers_the_catalogue_names_only_when_there_are_so
 
     assert "Chiavari chair" in build_inventory_prompt("event", "hall", ["Chiavari chair", "  Chiavari   chair ", ""])
     assert "catalogue" not in build_inventory_prompt("event", "hall")
+
+
+def test_costs_carry_into_quotes_and_are_hidden_from_clients():
+    from atelier_engine import clean_studio, client_view, draft_quote
+
+    studio = clean_studio({"price_list": [
+        {"name": "Chair", "price": 5, "cost": 0, "supplier": "Acme"},
+        {"name": "Table", "price": 20, "cost": ""},
+    ]})
+    quote = draft_quote([{"name": "Chair", "quantity": 2}, {"name": "Table"}], studio)
+    assert [line["unit_cost"] for line in quote["lines"]] == [0, None]
+    seen = client_view(quote)
+    assert all("unit_cost" not in l and "supplier" not in l for l in seen["lines"])
+    assert quote["lines"][0]["unit_cost"] == 0  # the saved quote is untouched

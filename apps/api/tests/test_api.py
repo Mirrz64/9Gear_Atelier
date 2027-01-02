@@ -370,6 +370,25 @@ def test_quote_from_decor_list_and_proposal(client):
     assert len(p["items"]["items"]) == 2 and p["before_url"].endswith("original.png")
 
 
+def test_proposal_never_shows_costs_or_suppliers(client):
+    from app.main import get_analyst
+    c, _ = client
+    app.dependency_overrides[get_analyst] = lambda: FakeAnalyst()
+    c.put("/studio", json={"currency": "GBP", "price_list": [
+        {"name": "Upholstered bed", "price": 800, "cost": 500, "supplier": "Secret Beds"},
+        {"name": "Lamp", "price": 40},
+    ]})
+    design = first(post(c))
+    c.post(f"/designs/{design['id']}/items")
+    bed, lamp = c.post(f"/designs/{design['id']}/quote").json()["lines"]
+    assert bed["unit_cost"] == 500 and lamp["unit_cost"] is None
+
+    p = c.get(f"/designs/{design['id']}/proposal")
+    assert "price_list" not in p.json()["studio"]
+    assert "unit_cost" not in p.text and "Secret Beds" not in p.text
+    assert p.json()["quote"]["lines"][0]["unit_price"] == 800
+
+
 
 # ---------- accounts, ownership and credits ----------
 

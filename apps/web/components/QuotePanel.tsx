@@ -13,6 +13,7 @@ import {
   type QuoteLine,
 } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
+import { profitFor } from "@/lib/profit";
 
 type Props = {
   /** The design's id, or the floor plan's id when `plan` is set. */
@@ -47,6 +48,7 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
   }, [designId]);
 
   const t = useMemo(() => (quote ? totalsFor(quote) : null), [quote]);
+  const profit = useMemo(() => (quote ? profitFor(quote.lines, quote.markup_percent) : null), [quote]);
   const money = (n: number) => formatMoney(n, quote?.currency ?? "GBP");
   const newPrices = quote?.lines.filter((l) => !l.priced_from && l.unit_price > 0) ?? [];
 
@@ -94,7 +96,7 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
       const known = new Set(studio.price_list.map((p) => p.name.toLowerCase()));
       const additions = newPrices
         .filter((l) => !known.has(l.name.toLowerCase()))
-        .map((l) => ({ name: l.name, unit: l.unit, price: l.unit_price }));
+        .map((l) => ({ name: l.name, unit: l.unit, price: l.unit_price, cost: l.unit_cost ?? null }));
       await saveStudio({ ...studio, price_list: [...studio.price_list, ...additions] });
       if (quote) {
         setQuote({ ...quote, lines: quote.lines.map((l) => (l.priced_from || l.unit_price <= 0 ? l : { ...l, priced_from: l.name })) });
@@ -162,6 +164,7 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
               <span>Item</span>
               <span>Qty</span>
               <span>Unit price</span>
+              <span>Unit cost</span>
               <span>Total</span>
             </div>
             {quote.lines.map((line, i) => (
@@ -185,6 +188,15 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
                   step="0.01"
                   value={line.unit_price}
                   onChange={(e) => editLine(i, { unit_price: Number(e.target.value) || 0 })}
+                />
+                <input
+                  aria-label={`Unit cost for ${line.name}`}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="Cost"
+                  value={line.unit_cost ?? ""}
+                  onChange={(e) => editLine(i, { unit_cost: e.target.value === "" ? null : Number(e.target.value) })}
                 />
                 <span className="quote__total">{money(line.quantity * line.unit_price)}</span>
                 <button
@@ -265,6 +277,37 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
                 <dd>{money(t.deposit)}</dd>
               </div>
             </dl>
+          )}
+
+          {profit && quote.lines.length > 0 && (
+            <div className="quote__profit">
+              <h3 className="decor__category">Your profit (clients never see this)</h3>
+              {profit.costed === 0 ? (
+                <p className="decor__note">Add what each item costs you to see your profit.</p>
+              ) : (
+                <dl className="quote__sums">
+                  <div>
+                    <dt>Your costs</dt>
+                    <dd>{money(profit.cost)}</dd>
+                  </div>
+                  <div className="is-total">
+                    <dt>Profit before VAT</dt>
+                    <dd>{money(profit.profit)}</dd>
+                  </div>
+                  {profit.margin !== null && (
+                    <div>
+                      <dt>Margin</dt>
+                      <dd>{profit.margin.toFixed(1)}%</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+              {profit.costed > 0 && profit.uncosted > 0 && (
+                <p className="decor__note">
+                  {profit.uncosted} line{profit.uncosted === 1 ? " has" : "s have"} no cost, so {profit.uncosted === 1 ? "it is" : "they are"} left out.
+                </p>
+              )}
+            </div>
           )}
 
           {error && (

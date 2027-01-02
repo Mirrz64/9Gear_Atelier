@@ -40,6 +40,12 @@ class PriceItem:
     price: float
     unit: str = "each"
     supplier: str = ""
+    cost: float | None = None  # what the studio pays per unit; never shown to clients
+
+
+def _cost(value: object, field_name: str, error: type[ValueError]) -> float | None:
+    """A blank cost means "not known", which is different from costing nothing."""
+    return None if value is None or value == "" else _number(value, field_name, error)
 
 
 @dataclass
@@ -82,7 +88,8 @@ def clean_studio(data: dict, has_logo: bool = False) -> Studio:
             continue
         unit = _text(entry.get("unit", "each"), 20) or "each"
         items.append(PriceItem(name=name, price=_number(entry.get("price", 0), f"Price for {name}", InvalidStudio),
-                               unit=unit if unit in UNITS else "each", supplier=_text(entry.get("supplier"), 60)))
+                               unit=unit if unit in UNITS else "each", supplier=_text(entry.get("supplier"), 60),
+                               cost=_cost(entry.get("cost"), f"Cost for {name}", InvalidStudio)))
     return Studio(
         business_name=_text(data.get("business_name"), 80) or "Your studio",
         tagline=_text(data.get("tagline"), 120),
@@ -139,6 +146,12 @@ def compute_totals(lines: list[dict], markup: float, vat: float, deposit: float)
     }
 
 
+def client_view(quote: dict) -> dict:
+    """The quote as a client may see it: no costs and no suppliers."""
+    private = {"unit_cost", "supplier"}
+    return {**quote, "lines": [{k: v for k, v in line.items() if k not in private} for line in quote.get("lines", [])]}
+
+
 def draft_quote(items: list[dict], studio: Studio) -> dict:
     """First version of a quote from a decor list, priced from the studio's price list."""
     lines = []
@@ -152,6 +165,7 @@ def draft_quote(items: list[dict], studio: Studio) -> dict:
             "unit_price": match.price if match else 0.0,
             "priced_from": match.name if match else None,
             "supplier": match.supplier if match else "",
+            "unit_cost": match.cost if match else None,
         })
     return finalise_quote({
         "client_name": "", "event_date": "", "notes": "",
@@ -182,6 +196,7 @@ def finalise_quote(data: dict, currency: str) -> dict:
             "unit_price": _number(entry.get("unit_price", 0), f"Price for {name}", InvalidQuote),
             "priced_from": _text(entry.get("priced_from"), 80) or None,
             "supplier": _text(entry.get("supplier"), 60),
+            "unit_cost": _cost(entry.get("unit_cost"), f"Cost for {name}", InvalidQuote),
         }
         line["line_total"] = round(line["quantity"] * line["unit_price"], 2)
         lines.append(line)

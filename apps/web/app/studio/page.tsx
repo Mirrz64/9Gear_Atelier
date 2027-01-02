@@ -189,7 +189,7 @@ function StudioSettings() {
             <h2 className="group__title">Price list</h2>
             <p className="field__help">
               Your hire or supply prices. Quotes match decor items to these automatically, so &quot;Gold chiavari chair&quot;
-              picks up your &quot;Chiavari chair&quot; price. Add a supplier to build a shopping list, and the decor list will use your item names.
+              picks up your &quot;Chiavari chair&quot; price. Add a supplier to build a shopping list, and the decor list will use your item names. Each row takes your price, then what it costs you. Costs are private and are used to show your profit.
             </p>
             <div className="price-table" role="table" aria-label="Price list">
               {studio.price_list.map((item, i) => (
@@ -226,6 +226,16 @@ function StudioSettings() {
                     step="0.01"
                     value={item.price}
                     onChange={(e) => setItem(i, { price: Number(e.target.value) || 0 })}
+                  />
+                  <input
+                    className="field__input"
+                    aria-label="Your cost"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    placeholder="Your cost"
+                    value={item.cost ?? ""}
+                    onChange={(e) => setItem(i, { cost: e.target.value === "" ? null : Number(e.target.value) })}
                   />
                   <button
                     type="button"

@@ -383,7 +383,7 @@ export async function makeReel(designId: string, refresh = false): Promise<{ vid
 export const CURRENCIES = ["GBP", "NGN", "USD", "EUR"] as const;
 export const UNITS = ["each", "per metre", "per set", "per table", "per hour", "flat fee"] as const;
 
-export type PriceItem = { name: string; price: number; unit: string; supplier?: string };
+export type PriceItem = { name: string; price: number; unit: string; supplier?: string; cost?: number | null };
 
 export type Studio = {
   business_name: string;
@@ -411,6 +411,8 @@ export type QuoteLine = {
   unit_price: number;
   priced_from: string | null;
   supplier?: string;
+  /** What the studio pays per unit. Never sent to clients. */
+  unit_cost?: number | null;
   line_total?: number;
 };
 
@@ -444,7 +446,7 @@ export type Proposal = {
   /** The option a client approved, if any. */
   chosen: { id: string; variant: number | null; by: string } | null;
   feedback: Feedback;
-  studio: Studio;
+  studio: Omit<Studio, "price_list">;
   design: Design;
   style_name: string;
   before_url: string;

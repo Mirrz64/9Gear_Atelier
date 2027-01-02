@@ -6,7 +6,7 @@ from .colours import (
 from .reel import ReelError, render_reel
 from .quotes import (
     CURRENCIES, UNITS, InvalidQuote, InvalidStudio, PriceItem, Studio, clean_studio, compute_totals,
-    draft_quote, finalise_quote, match_price,
+    client_view, draft_quote, finalise_quote, match_price,
 )
 from .designer import (
     DesignBatch, DesignResult, InvalidVariations, check_variations, generate_design, generate_designs,
@@ -30,7 +30,7 @@ from .styles import (
 
 __all__ = [
     "CURRENCIES", "UNITS", "InvalidQuote", "InvalidStudio", "PriceItem", "Studio", "clean_studio",
-    "compute_totals", "draft_quote", "finalise_quote", "match_price",
+    "compute_totals", "client_view", "draft_quote", "finalise_quote", "match_price",
     "ReelError", "extract_palette", "render_reel",
     "AUTO", "CUSTOM", "DesignBatch", "InvalidPalette", "InvalidVariations", "MAX_VARIATIONS",
     "PRESETS", "Palette", "check_variations", "generate_designs", "list_groups", "list_palettes",
