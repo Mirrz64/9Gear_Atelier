@@ -72,6 +72,11 @@ export default function ProfilePage() {
       </p>
       <h1 className={styles.title}>{profile.name}</h1>
       {alert}
+      <p>
+        <Link href={`/fashion/profiles/${id}/style`} className="primary">
+          Style me: suggest an outfit
+        </Link>
+      </p>
 
       <section className={styles.card}>
         <h2 className={styles.heading}>Full-length photo</h2>

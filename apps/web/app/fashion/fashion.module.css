@@ -183,3 +183,106 @@
   border: 0;
   background: none;
 }
+
+.root a:global(.primary) {
+  display: inline-block;
+  color: var(--paper);
+  text-decoration: none;
+}
+
+/* look board: the person on the left, every piece labelled on the right */
+.board {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: #f1e4d6;
+  border-radius: var(--radius-lg);
+}
+
+.boardTitle {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--step-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.boardBody {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.worn,
+.spin {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: #ecdccb;
+}
+
+.spin {
+  max-width: 360px;
+  justify-self: center;
+}
+
+.pieces {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* the first, biggest piece gets a full row, as on a style board */
+.piece:first-child {
+  grid-column: 1 / -1;
+}
+
+.piece:first-child img,
+.piece:first-child [role="img"] {
+  width: 70%;
+  justify-self: center;
+}
+
+.piece {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+  font-size: var(--step--1);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.piece img,
+.piece [role="img"] {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+@media (max-width: 520px) {
+  .root .board {
+    padding: 10px;
+    margin: 0 -12px;
+  }
+
+  .piece {
+    font-size: 0.72rem;
+  }
+}
+
+/* the person stays in view beside a long list of pieces */
+.worn {
+  position: sticky;
+  top: 12px;
+}
+
+.piece span {
+  font-size: inherit;
+}

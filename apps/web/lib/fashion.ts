@@ -33,7 +33,45 @@ export type ItemDetails = {
 
 export type Item = ItemDetails & { id: string; photo_version: number | null };
 
-export type Options = { categories: string[]; ranges: string[]; shoe_systems: string[]; occasions: string[] };
+export type Options = {
+  categories: string[];
+  ranges: string[];
+  shoe_systems: string[];
+  occasions: string[];
+  moods: string[];
+  styles: string[];
+  colours: string[];
+  look_cost: number;
+  spin: { options: { seconds: number; cost: number }[]; default: number };
+};
+
+export type Brief = {
+  occasion: string;
+  when: string;
+  place: string;
+  weather: string;
+  mood: string[];
+  style: string[];
+  colours: string[];
+  avoid_colours: string[];
+  budget: string;
+  notes: string;
+  source: "both" | "wardrobe" | "new";
+};
+
+export type Piece = { category: string; name: string; colour: string; brand: string; size: string; wardrobe_id: string | null };
+type Job = { status: "none" | "working" | "done" | "failed" };
+
+export type Look = {
+  id: string;
+  title: string;
+  why: string;
+  brief: Brief;
+  pieces: Piece[];
+  liked: boolean;
+  pictures: Job;
+  spin: Job;
+};
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let res: Response;
@@ -76,3 +114,10 @@ export const photoBlob = async (path: string) => (await request(path)).blob();
 
 export const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 export const message = (err: unknown) => (err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+
+export const listLooks = (profileId: string) => get<{ looks: Look[] }>(`/profiles/${profileId}/looks`);
+export const suggestLooks = (profileId: string, brief: Brief, options: number) =>
+  get<{ looks: Look[] }>(`/profiles/${profileId}/looks`, json("POST", { ...brief, options, share_photo: true }));
+export const getLook = (id: string) => get<Look>(`/looks/${id}`);
+export const makeSpin = (id: string, seconds: number) => get<Look>(`/looks/${id}/spin`, json("POST", { seconds }));
+export const deleteLook = async (id: string) => void (await request(`/looks/${id}`, { method: "DELETE" }));

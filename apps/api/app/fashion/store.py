@@ -55,6 +55,11 @@ def init(data_dir: Path) -> None:
                 created_at REAL NOT NULL, updated_at REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS items_profile ON items(profile_id, created_at);
+            CREATE TABLE IF NOT EXISTS looks (
+                id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, owner_id TEXT NOT NULL, data TEXT NOT NULL,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS looks_profile ON looks(profile_id, created_at);
             """
         )
 
@@ -232,6 +237,10 @@ def update_profile(owner_id: str, profile_id: str, data: dict) -> dict:
 def delete_profile(owner_id: str, profile_id: str) -> None:
     get_profile(owner_id, profile_id)
     item_ids = [i["id"] for i in list_items(owner_id, profile_id)]
+    from app.fashion import looks
+
+    for look in looks.listing_ids(owner_id, profile_id):
+        looks.delete(owner_id, look)
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM items WHERE profile_id = ? AND owner_id = ?", (profile_id, owner_id))
@@ -306,11 +315,20 @@ def delete_item(owner_id: str, item_id: str) -> None:
 # ---------- a person's own data: export and deletion ----------
 
 
+def _looks_of(owner_id: str, profile_id: str) -> list[dict]:
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT id, data, created_at FROM looks WHERE profile_id = ? AND owner_id = ?", (profile_id, owner_id)
+        ).fetchall()
+    return [{"id": r["id"], "created_at": r["created_at"], **json.loads(r["data"])} for r in rows]
+
+
 def export_owner(owner_id: str) -> list[dict]:
     with _connect() as db:
         consent = dict(db.execute("SELECT id, consented_at FROM profiles WHERE owner_id = ?", (owner_id,)).fetchall())
     return [
-        {**p, "consented_at": consent.get(p["id"]), "wardrobe": list_items(owner_id, p["id"])}
+        {**p, "consented_at": consent.get(p["id"]), "wardrobe": list_items(owner_id, p["id"]),
+         "looks": _looks_of(owner_id, p["id"])}
         for p in list_profiles(owner_id)
     ]
 
@@ -319,6 +337,7 @@ def erase_owner(owner_id: str) -> int:
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM items WHERE owner_id = ?", (owner_id,))
+        db.execute("DELETE FROM looks WHERE owner_id = ?", (owner_id,))
         removed = db.execute("DELETE FROM profiles WHERE owner_id = ?", (owner_id,)).rowcount
         db.execute("COMMIT")
     shutil.rmtree(_owner_dir(owner_id), ignore_errors=True)

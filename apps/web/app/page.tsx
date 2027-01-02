@@ -42,7 +42,7 @@ export default function Home() {
         <div className={styles.tiles}>
           <Link href="/fashion" className={styles.fashion}>
             <h2>Fashion</h2>
-            <p>Profiles and wardrobes, for yourself or your clients. Outfit suggestions and try-on are on the way.</p>
+            <p>Outfits for any occasion, shown on you, from your wardrobe or new. For yourself or your clients.</p>
             <span className={styles.go}>Open fashion →</span>
           </Link>
           {INTERIORS_OPEN ? (

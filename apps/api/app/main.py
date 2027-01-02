@@ -212,7 +212,7 @@ def fashion_error(request: Request, exc: fashion.FashionError):
     return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
 
-app.include_router(fashion_routes.build_router(own_signed_in, MAX_UPLOAD_BYTES))
+app.include_router(fashion_routes.build_router(own_signed_in, MAX_UPLOAD_BYTES, _charge, get_router, get_video_provider))
 
 
 @app.get("/", include_in_schema=False)

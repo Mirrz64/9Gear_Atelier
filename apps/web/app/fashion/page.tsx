@@ -51,7 +51,7 @@ export default function Profiles() {
       {profiles && profiles.length > 0 && (
         <ul className={styles.grid}>
           {profiles.map((p) => (
-            <li key={p.id}>
+            <li key={p.id} style={{ display: "grid", gap: 8 }}>
               <Link href={`/fashion/profiles/${p.id}`} className={styles.tile}>
                 <PrivatePhoto
                   path={`/profiles/${p.id}/photo`}
@@ -63,6 +63,9 @@ export default function Profiles() {
                 <span className="muted">
                   {p.kind === "self" ? "You" : "Client"} · {p.item_count} piece{p.item_count === 1 ? "" : "s"}
                 </span>
+              </Link>
+              <Link href={`/fashion/profiles/${p.id}/style`} className="secondary" style={{ textAlign: "center", textDecoration: "none" }}>
+                Style {p.kind === "self" ? "me" : p.name}
               </Link>
             </li>
           ))}
