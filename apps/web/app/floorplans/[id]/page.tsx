@@ -7,6 +7,7 @@ import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
 import { FloorplanEditor } from "@/components/FloorplanEditor";
 import { FurnishPanel } from "@/components/FurnishPanel";
+import { ProjectBar } from "@/components/ProjectBar";
 import { RoomsPanel } from "@/components/RoomsPanel";
 import { FloorplanViewer } from "@/components/FloorplanViewer";
 import { ApiError, fileUrl } from "@/lib/api";
@@ -87,6 +88,7 @@ function Plan({ id }: { id: string }) {
         <AccountBar current="floorplans" />
       </header>
 
+      <ProjectBar plan={id} dirty={dirty} />
       <p className={styles.back}>
         <Link href="/floorplans">All floor plans</Link>
       </p>
@@ -150,8 +152,9 @@ function Plan({ id }: { id: string }) {
               }}
               onPlaced={(roomId) => {
                 setSelected(roomId);
-                setTab("furnish");
-                setMessage({ text: "Furniture from the design is on the plan as an estimate. Drag pieces to the exact spots." });
+                setMessage({
+                  text: "The plan now follows this design. Open Furnish to move pieces or make the top-down picture from it.",
+                });
               }}
             />
           ) : (

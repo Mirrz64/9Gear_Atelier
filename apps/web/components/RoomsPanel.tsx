@@ -32,7 +32,8 @@ export function RoomsPanel({ plan, dirty = false, onPlan, onPlaced }: Props) {
   const [library, setLibrary] = useState<StyleLibrary | null>(null);
   const [mode, setMode] = useState<Mode>("interior");
   const [styleKey, setStyleKey] = useState("");
-  const [variations, setVariations] = useState(2);
+  const [variations, setVariations] = useState(1);
+  const [autoMatch, setAutoMatch] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -100,10 +101,16 @@ export function RoomsPanel({ plan, dirty = false, onPlan, onPlaced }: Props) {
     try {
       const result = await designRoomPhoto(plan.id, photo.id, { mode, style: styleKey, variations });
       onPlan(result);
+      const made = result.photos?.find((p) => p.id === photo.id)?.designs;
+      // With a single new option there is nothing to choose, so the plan can follow it straight away.
+      if (autoMatch && variations === 1 && !dirty && made?.length && !result.failed) {
+        await place(photo, made[made.length - 1].id);
+        return;
+      }
       setMessage({
         text: result.failed
           ? `${variations - result.failed} of ${variations} options were made. The rest were refunded.`
-          : "Design ready below.",
+          : "Design ready below. Press Use this design to update the plan.",
       });
     } catch (err) {
       fail(err, "The design could not be made.");
@@ -151,9 +158,10 @@ export function RoomsPanel({ plan, dirty = false, onPlan, onPlaced }: Props) {
               <p className="muted">
                 {d.style.replace(/_/g, " ")}
                 {d.variant ? ` · option ${d.variant}` : ""}
+                {plan.placed_from?.[photo.room]?.design === d.id ? " · on the plan now" : ""}
               </p>
               <button type="button" className="secondary" disabled={busy !== null || dirty || !known.has(photo.room)} onClick={() => place(photo, d.id)}>
-                {busy === d.id ? "Placing…" : "Place this furniture on the plan"}
+                {busy === d.id ? "Updating the plan…" : "Use this design on the plan (uses credits)"}
               </button>
             </li>
           ))}
@@ -226,6 +234,10 @@ export function RoomsPanel({ plan, dirty = false, onPlan, onPlaced }: Props) {
           </select>
         </label>
       </div>
+      <label>
+        <input type="checkbox" checked={autoMatch} onChange={(e) => setAutoMatch(e.target.checked)} /> Update the plan to
+        match the new design (when making one option; uses extra credits)
+      </label>
       <p className="muted">Each option uses credits. Options that fail are refunded.</p>
 
       {message && (

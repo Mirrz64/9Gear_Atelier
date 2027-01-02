@@ -715,3 +715,38 @@ def test_signing_a_proposal_keeps_an_exact_copy(client):
 
     c.post(f"{url}/feedback/reopen")
     assert c.get(f"{url}/agreement").json()["withdrawn_at"]  # kept, marked as withdrawn
+
+
+def test_a_project_uses_its_studio_for_quotes_and_proposals(client):
+    from app.main import get_analyst
+    c, _ = client
+    app.dependency_overrides[get_analyst] = lambda: FakeAnalyst()
+    c.put("/studio", json={"business_name": "First Co", "currency": "GBP",
+                           "price_list": [{"name": "Upholstered bed", "price": 800}]})
+    second = c.post("/studios", json={"label": "Lagos"}).json()
+    sid = second["id"]
+    c.put(f"/studio?studio={sid}", json={"business_name": "Bloom Lagos", "currency": "NGN",
+                                         "price_list": [{"name": "Upholstered bed", "price": 250000}]})
+    assert c.get("/studio").json()["business_name"] == "First Co"
+    assert c.get("/studio").json()["label"] == ""
+
+    project = c.post("/projects", json={"name": "Ikoyi flat", "studio_id": sid}).json()
+    design = first(post(c))
+    url = f"/designs/{design['id']}"
+    assert c.post(f"/projects/{project['id']}/items", json={"design_id": design["id"]}).status_code == 200
+    assert c.get(f"/studio?design={design['id']}").json()["label"] == "Lagos"
+    c.post(f"{url}/items")
+    quote = c.post(f"{url}/quote").json()
+    assert quote["currency"] == "NGN" and quote["lines"][0]["unit_price"] == 250000
+    assert c.get(f"{url}/proposal").json()["studio"]["business_name"] == "Bloom Lagos"
+    assert c.get(f"/projects/containing?design={design['id']}").json()["project"]["name"] == "Ikoyi flat"
+
+    assert c.delete(f"/studios/{sid}").status_code == 409  # in use
+    assert c.patch(f"/projects/{project['id']}", json={"status": "finished"}).json()["status"] == "finished"
+    assert c.patch(f"/projects/{project['id']}", json={"studio_id": "nope"}).status_code == 422
+    assert c.delete(f"/projects/{project['id']}").status_code == 204
+    assert c.get(url).status_code == 200  # the work stays
+    assert c.delete(f"/studios/{sid}").status_code == 204
+
+    other = TestClient(app, headers=auth("someone-else", "else@example.com"))
+    assert other.get("/projects").json() == {"projects": []}

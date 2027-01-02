@@ -34,7 +34,7 @@ from atelier_engine import (
 )
 from atelier_engine.colours import colour_name
 
-from app import accounts, contracts, feedback
+from app import accounts, contracts, feedback, projects
 from app.ratelimit import limiter
 from app.auth import User, current_user
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
@@ -433,7 +433,7 @@ async def design_items(
     cost = accounts.COSTS["items"]
     _charge(user, cost, "items", design_id)
     try:
-        inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst, [p.name for p in _studio(user.id).price_list])
+        inventory = await run_in_threadpool(list_items, image, record["mode"], record["room"], analyst, [p.name for p in _studio(user.id, _design_studio(user.id, design_id)).price_list])
     except Exception as exc:
         accounts.credit(user.id, cost, "refund", design_id)
         if isinstance(exc, (ProviderError, InventoryError)):
@@ -451,49 +451,129 @@ STUDIOS_DIR = STORAGE_DIR / "studios"
 STUDIOS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _studio_dir(owner_id: str):
+def _owner_dir(owner_id: str) -> Path:
     safe = re.sub(r"[^A-Za-z0-9_-]", "", owner_id)[:64] or "unknown"
     folder = STUDIOS_DIR / safe
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
-def _studio(owner_id: str):
-    folder = _studio_dir(owner_id)
+def _studio_dir(owner_id: str, studio_id: str = projects.DEFAULT_STUDIO) -> Path:
+    """The first studio keeps its original place; others sit under more/<id>."""
+    base = _owner_dir(owner_id)
+    if studio_id == projects.DEFAULT_STUDIO:
+        return base
+    folder = base / "more" / studio_id
+    if not re.fullmatch(r"[a-f0-9]{32}", studio_id) or not folder.is_dir():
+        raise HTTPException(404, "Studio not found.")
+    return folder
+
+
+def _studio(owner_id: str, studio_id: str = projects.DEFAULT_STUDIO):
+    folder = _studio_dir(owner_id, studio_id)
     path = folder / "studio.json"
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     return clean_studio(data, has_logo=(folder / "logo.png").exists())
 
 
-def _studio_body(owner_id: str) -> dict:
-    folder = _studio_dir(owner_id)
-    body = _studio(owner_id).to_dict()
+def _studio_body(owner_id: str, studio_id: str = projects.DEFAULT_STUDIO) -> dict:
+    folder = _studio_dir(owner_id, studio_id)
+    body = _studio(owner_id, studio_id).to_dict()
+    body["id"] = studio_id
     logo = folder / "logo.png"
     body["logo_url"] = (
-        f"/files/studios/{folder.name}/logo.png?v={int(logo.stat().st_mtime)}" if logo.exists() else None
+        f"/files/{logo.relative_to(STORAGE_DIR).as_posix()}?v={int(logo.stat().st_mtime)}" if logo.exists() else None
     )
     return body
 
 
+def _studio_ids(owner_id: str) -> list[str]:
+    more = _owner_dir(owner_id) / "more"
+    found = [f for f in more.iterdir() if f.is_dir()] if more.is_dir() else []
+    return [projects.DEFAULT_STUDIO, *(f.name for f in sorted(found, key=lambda f: f.stat().st_ctime))]
+
+
+def _existing(owner_id: str, project: dict | None) -> str:
+    """The project's studio, or the first studio when there is no project (or its studio has gone)."""
+    wanted = project["studio_id"] if project else projects.DEFAULT_STUDIO
+    return wanted if wanted in _studio_ids(owner_id) else projects.DEFAULT_STUDIO
+
+
+def _design_studio(owner_id: str, design_id: str) -> str:
+    return _existing(owner_id, projects.for_design(_owner_dir(owner_id), STORAGE_DIR, design_id))
+
+
+def _plan_studio(owner_id: str, plan_id: str) -> str:
+    return _existing(owner_id, projects.for_plan(_owner_dir(owner_id), plan_id))
+
+
+def _chosen_studio(user: User, studio: str | None, design: str | None, plan: str | None) -> str:
+    if design:
+        _load_owned(design, user)
+        return _design_studio(user.id, design)
+    if plan:
+        return _plan_studio(user.id, plan)
+    return studio or projects.DEFAULT_STUDIO
+
+
+@app.get("/studios")
+def my_studios(user: User = Depends(signed_in)):
+    return {"studios": [_studio_body(user.id, sid) for sid in _studio_ids(user.id)]}
+
+
+@app.post("/studios", status_code=201)
+def new_studio(data: dict = Body(...), user: User = Depends(signed_in)):
+    """A new studio with its own logo and prices. `copy_from` starts it with another studio's settings."""
+    label = " ".join(str(data.get("label") or "").split())[:60]
+    if not label:
+        raise HTTPException(422, "Give the studio a name.")
+    if len(_studio_ids(user.id)) >= 20:
+        raise HTTPException(409, "You can have up to 20 studios.")
+    start = _studio(user.id, str(data["copy_from"])).to_dict() if data.get("copy_from") else {"business_name": label}
+    studio = clean_studio({**start, "label": label})
+    studio_id = uuid.uuid4().hex
+    folder = _owner_dir(user.id) / "more" / studio_id
+    folder.mkdir(parents=True)
+    (folder / "studio.json").write_text(json.dumps(studio.to_dict(), indent=2), encoding="utf-8")
+    return _studio_body(user.id, studio_id)
+
+
+@app.delete("/studios/{studio_id}", status_code=204)
+def delete_studio(studio_id: str, user: User = Depends(signed_in)):
+    if studio_id == projects.DEFAULT_STUDIO:
+        raise HTTPException(409, "Your first studio can't be deleted.")
+    folder = _studio_dir(user.id, studio_id)
+    if any(p["studio_id"] == studio_id for p in projects.load(_owner_dir(user.id))):
+        raise HTTPException(409, "A project uses this studio. Move the project to another studio first.")
+    shutil.rmtree(folder)
+
+
 @app.get("/studio")
-def get_studio(user: User = Depends(signed_in)):
-    return _studio_body(user.id)
+def get_studio(studio: str | None = None, design: str | None = None, plan: str | None = None,
+               user: User = Depends(signed_in)):
+    """One studio: by id, or whichever studio a design or floor plan uses."""
+    return _studio_body(user.id, _chosen_studio(user, studio, design, plan))
 
 
 @app.put("/studio")
-def put_studio(data: dict = Body(...), user: User = Depends(signed_in)):
-    folder = _studio_dir(user.id)
+def put_studio(data: dict = Body(...), studio: str | None = None, design: str | None = None, plan: str | None = None,
+               user: User = Depends(signed_in)):
+    studio_id = _chosen_studio(user, studio, design, plan)
+    folder = _studio_dir(user.id, studio_id)
+    if "label" not in data:  # older callers must not wipe the studio's name
+        data = {**data, "label": _studio(user.id, studio_id).label}
     try:
-        studio = clean_studio(data, has_logo=(folder / "logo.png").exists())
+        cleaned = clean_studio(data, has_logo=(folder / "logo.png").exists())
     except InvalidStudio as exc:
         raise HTTPException(422, str(exc)) from exc
-    (folder / "studio.json").write_text(json.dumps(studio.to_dict(), indent=2), encoding="utf-8")
-    return _studio_body(user.id)
+    (folder / "studio.json").write_text(json.dumps(cleaned.to_dict(), indent=2), encoding="utf-8")
+    return _studio_body(user.id, studio_id)
 
 
 @app.post("/studio/logo")
 async def upload_logo(
     image: UploadFile = File(..., description="Your logo, PNG or JPEG"),
+    studio: str = projects.DEFAULT_STUDIO,
     user: User = Depends(signed_in),
 ):
     data = await image.read(5 * 1024 * 1024 + 1)
@@ -510,14 +590,14 @@ async def upload_logo(
         raise HTTPException(422, "The logo is not a readable image.") from exc
     logo = logo.convert("RGBA")  # keep transparent backgrounds
     logo.thumbnail((800, 800))
-    logo.save(_studio_dir(user.id) / "logo.png")
-    return _studio_body(user.id)
+    logo.save(_studio_dir(user.id, studio) / "logo.png")
+    return _studio_body(user.id, studio)
 
 
 @app.delete("/studio/logo")
-def delete_logo(user: User = Depends(signed_in)):
-    (_studio_dir(user.id) / "logo.png").unlink(missing_ok=True)
-    return _studio_body(user.id)
+def delete_logo(studio: str = projects.DEFAULT_STUDIO, user: User = Depends(signed_in)):
+    (_studio_dir(user.id, studio) / "logo.png").unlink(missing_ok=True)
+    return _studio_body(user.id, studio)
 
 
 # ---------- quotes ----------
@@ -538,7 +618,7 @@ def create_quote(design_id: str, refresh: bool = False, user: User = Depends(sig
     if not items_path.exists():
         raise HTTPException(409, "Make the decor list for this design first, then build the quote.")
     items = json.loads(items_path.read_text(encoding="utf-8"))["items"]
-    quote = {"design_id": design_id, **draft_quote(items, _studio(user.id)), "updated_at": time.time()}
+    quote = {"design_id": design_id, **draft_quote(items, _studio(user.id, _design_studio(user.id, design_id))), "updated_at": time.time()}
     path.write_text(json.dumps(quote, indent=2), encoding="utf-8")
     return quote
 
@@ -557,7 +637,7 @@ def save_quote(design_id: str, data: dict = Body(...), user: User = Depends(sign
     """Save an edited quote. Totals are always recalculated here, never taken from the browser."""
     _load_owned(design_id, user)
     try:
-        quote = finalise_quote(data, _studio(user.id).currency)
+        quote = finalise_quote(data, _studio(user.id, _design_studio(user.id, design_id)).currency)
     except InvalidQuote as exc:
         raise HTTPException(422, str(exc)) from exc
     quote = {"design_id": design_id, **quote, "updated_at": time.time()}
@@ -598,7 +678,8 @@ def proposal(design_id: str):
             chosen = {"id": other["id"], "variant": other.get("variant"), "by": approval["name"]}
     if len(options) < 2:
         options = []
-    doc = contracts.document(design_id, read("quote.json"), _studio_body(owner_id))
+    studio_body = _studio_body(owner_id, _design_studio(owner_id, design_id))
+    doc = contracts.document(design_id, read("quote.json"), studio_body)
     signed = contracts.history(folder)
     return {
         # What an approval would sign now, and whether a signed agreement exists.
@@ -610,7 +691,7 @@ def proposal(design_id: str):
         "chosen": chosen,
         "feedback": feedback.load(folder),
         # Public page: leave out the price list (it holds costs and suppliers) and the quote's private fields.
-        "studio": {k: v for k, v in _studio_body(owner_id).items() if k != "price_list"},
+        "studio": {k: v for k, v in studio_body.items() if k not in ("price_list", "label")},
         "design": record,
         "style_name": style_name[0].upper() + style_name[1:],
         "before_url": root["original_url"],
@@ -651,7 +732,7 @@ def client_approve(design_id: str, request: Request, data: dict = Body(...)):
     folder = STORAGE_DIR / design_id
     quote_file = folder / "quote.json"
     quote = json.loads(quote_file.read_text(encoding="utf-8")) if quote_file.exists() else None
-    doc = contracts.document(design_id, quote, _studio_body(record.get("owner_id", "")))
+    doc = contracts.document(design_id, quote, _studio_body(record.get("owner_id", ""), _design_studio(record.get("owner_id", ""), design_id)))
     if doc:  # a priced quote is signed, not just approved, and only the version the client was shown
         if data.get("agree") is not True:
             raise HTTPException(422, "Tick the box to agree to the quote and terms.")
@@ -680,7 +761,7 @@ def signed_agreement(design_id: str):
         raise HTTPException(404, "Nothing has been signed yet.")
     quote_file = folder / "quote.json"
     quote = json.loads(quote_file.read_text(encoding="utf-8")) if quote_file.exists() else None
-    now = contracts.document(design_id, quote, _studio_body(record.get("owner_id", "")))
+    now = contracts.document(design_id, quote, _studio_body(record.get("owner_id", ""), _design_studio(record.get("owner_id", ""), design_id)))
     latest = records[-1]
     return {**latest, "changed_since": not now or contracts.fingerprint(now) != latest["fingerprint"]}
 
@@ -757,8 +838,9 @@ async def moodboard(design_id: str, user: User = Depends(signed_in)):
         for it in json.loads(items_path.read_text(encoding="utf-8")).get("items", []):
             qty = int(it.get("quantity") or 1)
             items.append(f"{it.get('name', '')}" + (f" x{qty}" if qty > 1 else ""))
-    studio = _studio(user.id)
-    logo_path = _studio_dir(user.id) / "logo.png"
+    studio_id = _design_studio(user.id, design_id)
+    studio = _studio(user.id, studio_id)
+    logo_path = _studio_dir(user.id, studio_id) / "logo.png"
     logo = load_image(logo_path.read_bytes(), max_side=600) if logo_path.exists() else None
     palette = record.get("palette", "")
     pdf = await run_in_threadpool(
@@ -924,9 +1006,124 @@ app.include_router(
     _floorplans_router(
         signed_in=signed_in, charge=_charge, storage_dir=STORAGE_DIR, router_dependency=get_router,
         save_design=lambda result, user, batch_id: _save(result, user, batch_id=batch_id),
-        studio_for=_studio,
+        studio_for=lambda owner_id, plan_id: _studio(owner_id, _plan_studio(owner_id, plan_id)),
     )
 )
+
+
+# ---------- projects: one studio, with floor plans and photo designs ----------
+
+
+def _project_error(exc: projects.ProjectError) -> HTTPException:
+    return HTTPException(exc.status, str(exc))
+
+
+def _project_body(owner_id: str, project: dict, full: bool = False) -> dict:
+    studio = _studio_body(owner_id, _existing(owner_id, project))
+    body = {**{k: project[k] for k in ("id", "name", "status", "created_at", "updated_at")},
+            "studio": {"id": studio["id"], "name": studio["label"] or studio["business_name"]}}
+    designs, plans = [], []
+    wanted = list(project["designs"])
+    for plan_id in project["plans"]:
+        record = _read_json(STORAGE_DIR / "floorplans" / plan_id / "plan.json")
+        if not record or record.get("owner_id") != owner_id:
+            continue
+        layout = record.get("layout") or {}
+        plans.append({"id": plan_id, "name": record.get("name") or "Floor plan",
+                      "image_url": f"/files/floorplans/{plan_id}/plan.png", "room_count": len(layout.get("rooms", []))})
+        wanted += [d.get("id") for p in record.get("photos", []) for d in p.get("designs", [])]
+    for design_id in dict.fromkeys(wanted):
+        record = _read_json(STORAGE_DIR / str(design_id) / "design.json")
+        if record and record.get("owner_id") == owner_id:
+            designs.append({k: record.get(k) for k in ("id", "image_url", "mode", "style", "room", "palette", "created_at")})
+    body["design_count"], body["plan_count"] = len(designs), len(plans)
+    body["cover_url"] = designs[-1]["image_url"] if designs else plans[-1]["image_url"] if plans else None
+    if full:
+        body["designs"] = sorted(designs, key=lambda d: d["created_at"] or 0, reverse=True)
+        body["plans"] = plans
+    return body
+
+
+def _check_studio(owner_id: str, studio_id: str) -> str:
+    if studio_id not in _studio_ids(owner_id):
+        raise HTTPException(422, "Choose one of your studios.")
+    return studio_id
+
+
+@app.get("/projects")
+def my_projects(user: User = Depends(signed_in)):
+    rows = projects.load(_owner_dir(user.id))
+    return {"projects": [_project_body(user.id, p) for p in sorted(rows, key=lambda p: p["updated_at"], reverse=True)]}
+
+
+@app.post("/projects", status_code=201)
+def new_project(data: dict = Body(...), user: User = Depends(signed_in)):
+    studio_id = _check_studio(user.id, str(data.get("studio_id") or projects.DEFAULT_STUDIO))
+    try:
+        project = projects.create(_owner_dir(user.id), data.get("name"), studio_id)
+    except projects.ProjectError as exc:
+        raise _project_error(exc) from exc
+    return _project_body(user.id, project, full=True)
+
+
+@app.get("/projects/containing")
+def containing_project(design: str | None = None, plan: str | None = None, user: User = Depends(signed_in)):
+    """The project a design or floor plan belongs to, if any."""
+    folder = _owner_dir(user.id)
+    found = None
+    if design:
+        _load_owned(design, user)
+        found = projects.for_design(folder, STORAGE_DIR, design)
+    elif plan:
+        found = projects.for_plan(folder, plan)
+    return {"project": _project_body(user.id, found) if found else None}
+
+
+@app.get("/projects/{project_id}")
+def get_project(project_id: str, user: User = Depends(signed_in)):
+    try:
+        project = projects.find(projects.load(_owner_dir(user.id)), project_id)
+    except projects.ProjectError as exc:
+        raise _project_error(exc) from exc
+    return _project_body(user.id, project, full=True)
+
+
+@app.patch("/projects/{project_id}")
+def change_project(project_id: str, data: dict = Body(...), user: User = Depends(signed_in)):
+    studio_id = _check_studio(user.id, str(data["studio_id"])) if data.get("studio_id") else None
+    try:
+        project = projects.update(_owner_dir(user.id), project_id, name=data.get("name"),
+                                  studio_id=studio_id, status=data.get("status"))
+    except projects.ProjectError as exc:
+        raise _project_error(exc) from exc
+    return _project_body(user.id, project, full=True)
+
+
+@app.post("/projects/{project_id}/items")
+def add_to_project(project_id: str, data: dict = Body(...), user: User = Depends(signed_in)):
+    design_id, plan_id = str(data.get("design_id") or ""), str(data.get("plan_id") or "")
+    if design_id:
+        _load_owned(design_id, user)
+        kind, item = "designs", design_id
+    else:
+        record = _read_json(STORAGE_DIR / "floorplans" / plan_id / "plan.json") if re.fullmatch(r"[a-f0-9]{32}", plan_id) else None
+        if not record or record.get("owner_id") != user.id:
+            raise HTTPException(404, "Floor plan not found.")
+        kind, item = "plans", plan_id
+    try:
+        project = projects.add(_owner_dir(user.id), project_id, kind, item)
+    except projects.ProjectError as exc:
+        raise _project_error(exc) from exc
+    return _project_body(user.id, project, full=True)
+
+
+@app.delete("/projects/{project_id}", status_code=204)
+def delete_project(project_id: str, user: User = Depends(signed_in)):
+    """Removes the project only. Its designs and floor plans stay."""
+    try:
+        projects.delete(_owner_dir(user.id), project_id)
+    except projects.ProjectError as exc:
+        raise _project_error(exc) from exc
 
 
 # ---------- your own data: download it, or delete your account ----------
@@ -978,6 +1175,8 @@ def export_my_data(user: User = Depends(own_signed_in)):
     ]
     studio = _read_json(_studio_folder(user.id) / "studio.json")
     body["studio"] = studio
+    body["other_studios"] = [_read_json(f / "studio.json") for f in (_studio_folder(user.id) / "more").glob("*")]
+    body["projects"] = _read_json(_studio_folder(user.id) / "projects.json") or []
     return JSONResponse(body, headers={"Content-Disposition": 'attachment; filename="9gear-atelier-my-data.json"'})
 
 

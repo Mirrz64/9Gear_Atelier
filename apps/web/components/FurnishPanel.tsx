@@ -55,6 +55,15 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
     if (styleList.length > 0 && !styleList.some((s) => s.key === styleKey)) setStyleKey(styleList[0].key);
   }, [styleList, styleKey]);
 
+  // A room that follows a design starts in that design's mode and style, so the top-down picture matches it.
+  const chosen = plan.placed_from?.[roomId];
+  const chosenDesign = chosen ? plan.photos?.flatMap((p) => p.designs).find((d) => d.id === chosen.design) : undefined;
+  useEffect(() => {
+    if (!chosenDesign) return;
+    setMode(chosenDesign.mode as Mode);
+    setStyleKey(chosenDesign.style);
+  }, [chosenDesign?.id]);
+
   // A different room starts clean; a new saved version only makes the old styled picture out of date.
   useEffect(() => {
     setCheck(null);
@@ -271,7 +280,9 @@ export function FurnishPanel({ plan, layout, dirty, selectedId, onSelect, onPlan
           <figcaption className="muted">
             {render
               ? `Made by ${render.provider} in ${render.seconds}s. The AI can move things, so check it against the drawing.`
-              : "An AI dresses the drawing in the chosen style."}
+              : chosenDesign
+                ? "An AI draws this from the plan and from the room design you're using, so colours and furniture follow it."
+                : "An AI dresses the drawing in the chosen style. Use a room design on the Rooms tab to make it match."}
           </figcaption>
         </figure>
       </div>

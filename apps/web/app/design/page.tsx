@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "@/lib/account";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
+import { ProjectBar } from "@/components/ProjectBar";
 import { CompareSlider } from "@/components/CompareSlider";
 import { DecorListPanel } from "@/components/DecorListPanel";
 import { ModeToggle } from "@/components/ModeToggle";
@@ -18,6 +19,7 @@ import { RefineBox } from "@/components/RefineBox";
 import { WalkthroughPanel } from "@/components/WalkthroughPanel";
 import { StylePicker } from "@/components/StylePicker";
 import {
+  addToProject,
   ApiError,
   createDesign,
   downloadImage,
@@ -60,6 +62,7 @@ function Designer() {
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [design, setDesign] = useState<Design | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [history, setHistory] = useState<Design[]>([]);
   const [compareId, setCompareId] = useState<string>("");
   const [palettes, setPalettes] = useState<Palette[]>([]);
@@ -84,6 +87,8 @@ function Designer() {
     getExtras()
       .then(setExtraOptions)
       .catch(() => setExtraOptions({})); // add-ons are optional
+
+    setProjectId(new URLSearchParams(window.location.search).get("project"));
 
     // Opened from the projects page: /?design=<id>
     const id = new URLSearchParams(window.location.search).get("design");
@@ -165,6 +170,13 @@ function Designer() {
       });
       setDesign(batch.designs[0]);
       setHistory((h) => [...batch.designs, ...h]);
+      if (projectId) {
+        try {
+          for (const made of batch.designs) await addToProject(projectId, { design_id: made.id });
+        } catch {
+          setError("The design was made, but it couldn't be added to the project. It is under Projects.");
+        }
+      }
       if (batch.failed > 0) {
         setError(
           `${batch.failed} option${batch.failed > 1 ? "s" : ""} couldn't be made this time. Showing what worked.`,
@@ -218,6 +230,8 @@ function Designer() {
         <p className="masthead__line">Design any room or venue from a photo.</p>
         <AccountBar current="design" />
       </header>
+
+      <ProjectBar design={design?.id} projectId={projectId} />
 
       <div className="workspace">
         <section className="controls" aria-label="Design settings">

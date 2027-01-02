@@ -24,19 +24,25 @@ class SeedreamProvider:
         self._httpx = httpx
         self.model = model or os.getenv("FAL_SEEDREAM_MODEL", "fal-ai/bytedance/seedream/v4/edit")
 
-    def edit(self, image: Image.Image, prompt: str) -> Image.Image:
-        tmp_path = None
+    def edit(self, image: Image.Image, prompt: str, reference: Image.Image | None = None) -> Image.Image:
+        tmp_path = reference_path = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
                 image.save(tmp, format="PNG")
                 tmp_path = tmp.name
-            url = self._fal.upload_file(tmp_path)
-            result = self._fal.subscribe(self.model, arguments={"prompt": prompt, "image_urls": [url]})
+            urls = [self._fal.upload_file(tmp_path)]
+            if reference is not None:
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                    reference.save(tmp, format="PNG")
+                    reference_path = tmp.name
+                urls.append(self._fal.upload_file(reference_path))
+            result = self._fal.subscribe(self.model, arguments={"prompt": prompt, "image_urls": urls})
             r = self._httpx.get(result["images"][0]["url"], timeout=120)
             r.raise_for_status()
             return Image.open(BytesIO(r.content))
         except Exception as exc:
             raise ProviderError(f"Seedream: {type(exc).__name__}: {exc}") from exc
         finally:
-            if tmp_path and os.path.exists(tmp_path):
-                os.remove(tmp_path)
+            for path in (tmp_path, reference_path):
+                if path and os.path.exists(path):
+                    os.remove(path)

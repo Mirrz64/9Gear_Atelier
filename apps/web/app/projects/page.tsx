@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
+import { ProjectList } from "@/components/ProjectList";
 import { ApiError, fileUrl, getMyDesigns, getStyles, type StyleLibrary } from "@/lib/api";
 
 type Row = Awaited<ReturnType<typeof getMyDesigns>>["designs"][number];
@@ -34,6 +35,8 @@ function Projects() {
         <AccountBar current="projects" />
       </header>
       <h1 className="page-title">Your projects</h1>
+      <ProjectList />
+      <h2 className="group__title">All designs</h2>
       {error && <p className="notice">{error}</p>}
       {designs === null && !error && <p className="muted">Loading…</p>}
       {designs?.length === 0 && (

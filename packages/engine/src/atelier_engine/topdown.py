@@ -119,6 +119,7 @@ def render_topdown(layout: Layout, room_id: str, px_per_m: float | None = None, 
 def style_room(
     layout: Layout, room_id: str, mode: str, style: str, router: ModelRouter,
     palette: str | None = "auto", colours: str | list[str] | None = None,
+    reference: Image.Image | None = None,
 ) -> StyledRoom:
     """The drawn layout, dressed in a style by the image model. Layout is kept by instruction, not guaranteed."""
     room = _room(layout, room_id)
@@ -126,6 +127,12 @@ def style_room(
     room_type = clean_room_type(room.kind if room.kind != "other" else room.name.lower())
     sketch = render_topdown(layout, room_id)
     prompt = build_topdown_prompt(mode, style, room_type, colour_line)
-    result = router.edit(sketch, prompt)
+    if reference is not None:
+        prompt += (
+            " The first image is the floor layout and decides where everything goes. The second image is the "
+            "approved design of this same room: use its furniture types, shapes, materials, colours, flooring and "
+            "soft furnishings so the top view shows the same room. Do not copy its camera angle."
+        )
+    result = router.edit(sketch, prompt) if reference is None else router.edit(sketch, prompt, reference)
     return StyledRoom(sketch=sketch, image=result.image, prompt=prompt, provider=result.provider,
                       seconds=result.seconds, attempts=result.attempts)

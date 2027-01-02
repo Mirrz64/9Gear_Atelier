@@ -69,7 +69,7 @@ def make_client(tmp_path):
             build_router(
                 signed_in=signed_in, charge=charge, storage_dir=tmp_path, analyst_dependency=lambda: analyst,
                 router_dependency=lambda: image_router, save_design=save_design,
-                studio_for=lambda user_id: clean_studio(STUDIO, has_logo=False),
+                studio_for=lambda user_id, plan_id=None: clean_studio(STUDIO, has_logo=False),
             )
         )
         return TestClient(app)
@@ -629,3 +629,30 @@ def test_a_real_tour_renders_from_the_plan(make_client, tmp_path):
     status = client.get(f"/floorplans/{plan_id}/tour", headers={"x-user": "u1"}).json()
     assert status["status"] == "done", status
     assert (tmp_path / "floorplans" / plan_id / "tour.mp4").read_bytes()[4:8] == b"ftyp"
+
+
+class RecordingRouter(FakeImageRouter):
+    references: list = []
+
+    def edit(self, image, prompt, reference=None):
+        self.references.append(reference)
+        return super().edit(image, prompt)
+
+
+def test_the_top_down_picture_follows_the_design_in_use(make_client, tmp_path):
+    analyst = FakeAnalyst(json.dumps(PLAN))
+    images = RecordingRouter()
+    images.references = []
+    client = make_client(analyst, images, save_design=design_on_disk(tmp_path))
+    plan_id, photo_id, design_id = designed_photo(client)
+    body = {"mode": "interior", "style": "modern"}
+    url = f"/floorplans/{plan_id}/rooms/lounge/render"
+    images.references.clear()  # designing the photo used the router too
+
+    first = client.post(url, json=body, headers={"x-user": "u1"}).json()
+    assert first["from_design"] is False and images.references == [None]
+
+    analyst.reply = json.dumps(FURNITURE)
+    client.post(f"/floorplans/{plan_id}/photos/{photo_id}/designs/{design_id}/place", headers={"x-user": "u1"})
+    second = client.post(url, json=body, headers={"x-user": "u1"}).json()
+    assert second["from_design"] is True and images.references[-1] is not None

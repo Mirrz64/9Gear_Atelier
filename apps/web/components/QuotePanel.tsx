@@ -92,12 +92,13 @@ export function QuotePanel({ designId, disabled, plan = false }: Props) {
 
   const rememberPrices = () =>
     run(async () => {
-      const studio = await getStudio();
+      const ref = plan ? { plan: designId } : { design: designId };
+      const studio = await getStudio(ref);
       const known = new Set(studio.price_list.map((p) => p.name.toLowerCase()));
       const additions = newPrices
         .filter((l) => !known.has(l.name.toLowerCase()))
         .map((l) => ({ name: l.name, unit: l.unit, price: l.unit_price, cost: l.unit_cost ?? null }));
-      await saveStudio({ ...studio, price_list: [...studio.price_list, ...additions] });
+      await saveStudio({ ...studio, price_list: [...studio.price_list, ...additions] }, ref);
       if (quote) {
         setQuote({ ...quote, lines: quote.lines.map((l) => (l.priced_from || l.unit_price <= 0 ? l : { ...l, priced_from: l.name })) });
       }

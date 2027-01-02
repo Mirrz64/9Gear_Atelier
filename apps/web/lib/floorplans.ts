@@ -110,6 +110,8 @@ export type RoomPhoto = {
 };
 
 export type FloorPlan = {
+  /** For each room, the design whose furniture is on the plan. */
+  placed_from?: Record<string, { photo: string; design: string }>;
   id: string;
   name: string;
   image_url: string;
@@ -175,7 +177,7 @@ export const saveFloorplan = (id: string, layout: Layout, name?: string) =>
 
 export type RoomIssue = { piece: string | null; kind: string; message: string };
 export type FurnishResult = FloorPlan & { issues: RoomIssue[]; attempts: number };
-export type RoomRender = { sketch_url: string; image_url: string; provider: string; seconds: number };
+export type RoomRender = { from_design?: boolean; sketch_url: string; image_url: string; provider: string; seconds: number };
 
 const jsonBody = (body: unknown): RequestInit => ({
   method: "POST",

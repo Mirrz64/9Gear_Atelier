@@ -20,9 +20,9 @@ class GeminiProvider:
         self.model = model or os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
         self._client = genai.Client(api_key=api_key)
 
-    def edit(self, image: Image.Image, prompt: str) -> Image.Image:
+    def edit(self, image: Image.Image, prompt: str, reference: Image.Image | None = None) -> Image.Image:
         try:
-            resp = self._client.models.generate_content(model=self.model, contents=[prompt, image])
+            resp = self._client.models.generate_content(model=self.model, contents=[prompt, image] if reference is None else [prompt, image, reference])
         except Exception as exc:
             raise ProviderError(f"Gemini: {type(exc).__name__}: {exc}") from exc
         for part in resp.candidates[0].content.parts:

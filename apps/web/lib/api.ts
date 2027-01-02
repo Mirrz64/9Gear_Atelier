@@ -386,6 +386,9 @@ export const UNITS = ["each", "per metre", "per set", "per table", "per hour", "
 export type PriceItem = { name: string; price: number; unit: string; supplier?: string; cost?: number | null };
 
 export type Studio = {
+  id?: string;
+  /** The studio's name inside the app; clients see the business name. */
+  label?: string;
   business_name: string;
   tagline: string;
   email: string;
@@ -535,14 +538,54 @@ export async function confirmOrder(orderId: string) {
 }
 export const getOrders = () => call<{ orders: Order[] }>("/billing/orders");
 
-export const getStudio = () => call<Studio>("/studio");
-export const saveStudio = (studio: Studio) => call<Studio>("/studio", json("PUT", studio));
-export const deleteLogo = () => call<Studio>("/studio/logo", { method: "DELETE" });
-export function uploadLogo(file: File) {
+/** Which studio: one by id, or whichever a design or floor plan uses. Nothing means the first studio. */
+export type StudioRef = { studio?: string; design?: string; plan?: string };
+const studioQuery = (ref: StudioRef = {}) => {
+  const q = new URLSearchParams(Object.entries(ref).filter(([, v]) => v) as [string, string][]).toString();
+  return q ? `?${q}` : "";
+};
+export const getStudio = (ref?: StudioRef) => call<Studio>(`/studio${studioQuery(ref)}`);
+export const saveStudio = (studio: Studio, ref?: StudioRef) => call<Studio>(`/studio${studioQuery(ref)}`, json("PUT", studio));
+export const deleteLogo = (studio?: string) => call<Studio>(`/studio/logo${studioQuery({ studio })}`, { method: "DELETE" });
+export function uploadLogo(file: File, studio?: string) {
   const form = new FormData();
   form.append("image", file);
-  return call<Studio>("/studio/logo", { method: "POST", body: form });
+  return call<Studio>(`/studio/logo${studioQuery({ studio })}`, { method: "POST", body: form });
 }
+export const listStudios = () => call<{ studios: Studio[] }>("/studios");
+export const createStudio = (label: string, copy_from?: string) => call<Studio>("/studios", json("POST", { label, copy_from }));
+export async function deleteStudio(id: string): Promise<void> {
+  const res = await authFetch(`${API_URL}/studios/${id}`, { method: "DELETE" });
+  if (!res.ok) throw await errorFrom(res);
+}
+export const studioName = (s: Studio) => s.label || s.business_name;
+
+/* ---------- projects ---------- */
+
+export type Project = {
+  id: string;
+  name: string;
+  status: "open" | "finished";
+  created_at: number;
+  updated_at: number;
+  studio: { id: string; name: string };
+  design_count: number;
+  plan_count: number;
+  cover_url: string | null;
+};
+export type ProjectDetail = Project & {
+  designs: { id: string; image_url: string; mode: Mode; style: string; room: string; palette: string; created_at: number }[];
+  plans: { id: string; name: string; image_url: string; room_count: number }[];
+};
+export const listProjects = () => call<{ projects: Project[] }>("/projects");
+export const createProject = (name: string, studio_id: string) => call<ProjectDetail>("/projects", json("POST", { name, studio_id }));
+export const getProject = (id: string) => call<ProjectDetail>(`/projects/${id}`);
+export const updateProject = (id: string, change: { name?: string; studio_id?: string; status?: string }) =>
+  call<ProjectDetail>(`/projects/${id}`, json("PATCH", change));
+export const addToProject = (id: string, item: { design_id?: string; plan_id?: string }) =>
+  call<ProjectDetail>(`/projects/${id}/items`, json("POST", item));
+export const projectContaining = (item: { design?: string; plan?: string }) =>
+  call<{ project: Project | null }>(`/projects/containing${studioQuery(item)}`);
 
 /** `base` is "/designs" for a design's quote, or "/floorplans" for the quote on a floor plan's furniture. */
 export const createQuote = (id: string, refresh = false, base = "/designs") =>

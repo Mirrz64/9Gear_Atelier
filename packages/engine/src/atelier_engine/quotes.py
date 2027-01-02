@@ -50,6 +50,7 @@ def _cost(value: object, field_name: str, error: type[ValueError]) -> float | No
 
 @dataclass
 class Studio:
+    label: str = ""  # the studio's name inside the app; clients see business_name
     business_name: str = "Your studio"
     tagline: str = ""
     email: str = ""
@@ -91,6 +92,7 @@ def clean_studio(data: dict, has_logo: bool = False) -> Studio:
                                unit=unit if unit in UNITS else "each", supplier=_text(entry.get("supplier"), 60),
                                cost=_cost(entry.get("cost"), f"Cost for {name}", InvalidStudio)))
     return Studio(
+        label=_text(data.get("label"), 60),
         business_name=_text(data.get("business_name"), 80) or "Your studio",
         tagline=_text(data.get("tagline"), 120),
         email=_text(data.get("email"), 120),

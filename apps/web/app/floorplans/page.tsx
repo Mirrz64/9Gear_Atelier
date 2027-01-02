@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
+import { ProjectBar } from "@/components/ProjectBar";
 import { useAccount } from "@/lib/account";
-import { ApiError, fileUrl } from "@/lib/api";
+import { addToProject, ApiError, fileUrl } from "@/lib/api";
 import { listFloorplans, uploadFloorplan, type FloorPlanSummary } from "@/lib/floorplans";
 import styles from "./floorplans.module.css";
 
@@ -19,6 +20,9 @@ function Floorplans() {
   const [hint, setHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [projectId, setProjectId] = useState<string | null>(null);
+  useEffect(() => setProjectId(new URLSearchParams(window.location.search).get("project")), []);
 
   const cost = (me?.costs as Record<string, number> | undefined)?.floorplan ?? 2;
 
@@ -37,6 +41,8 @@ function Floorplans() {
     setError(null);
     try {
       const plan = await uploadFloorplan(file, name, hint);
+      // If adding fails, still open the plan (the credits are spent); it can be added from the project page later.
+      if (projectId) await addToProject(projectId, { plan_id: plan.id }).catch(() => undefined);
       router.push(`/floorplans/${plan.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "The plan could not be read. Please try again.");
@@ -53,6 +59,7 @@ function Floorplans() {
         <AccountBar current="floorplans" />
       </header>
 
+      <ProjectBar projectId={projectId} />
       <h1 className="page-title">Floor plans</h1>
 
       <section className={styles.upload} aria-labelledby="new-plan">

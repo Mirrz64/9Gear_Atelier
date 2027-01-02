@@ -6,10 +6,14 @@ import { AccountBar } from "@/components/AccountBar";
 import { AuthGate } from "@/components/AuthGate";
 import {
   ApiError,
+  createStudio,
   CURRENCIES,
+  deleteStudio,
   deleteLogo,
   fileUrl,
   getStudio,
+  listStudios,
+  studioName,
   saveStudio,
   UNITS,
   uploadLogo,
@@ -31,9 +35,15 @@ function StudioSettings() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [all, setAll] = useState<Studio[]>([]);
+  const [newName, setNewName] = useState("");
+
   useEffect(() => {
-    getStudio()
-      .then(setStudio)
+    listStudios()
+      .then((r) => {
+        setAll(r.studios);
+        setStudio(r.studios[0]);
+      })
       .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "Settings could not be loaded."));
   }, []);
 
@@ -49,13 +59,46 @@ function StudioSettings() {
   const setItem = (i: number, patch: Partial<PriceItem>) =>
     set("price_list", studio.price_list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
 
+  async function run(action: () => Promise<void>, fallback: string) {
+    setError(null);
+    setMessage(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : fallback);
+    }
+  }
+
+  // Loaded fresh, so unsaved typing in one studio is never carried into another.
+  const open = (id?: string) =>
+    run(async () => {
+      setStudio(await getStudio({ studio: id }));
+      setAll((await listStudios()).studios);
+    }, "That studio could not be opened.");
+
+  const add = () =>
+    run(async () => {
+      const made = await createStudio(newName.trim(), studio.id);
+      setNewName("");
+      await open(made.id);
+      setMessage("New studio made, starting with a copy of the settings. Give it its own logo.");
+    }, "The studio could not be made.");
+
+  const removeStudio = () =>
+    run(async () => {
+      if (!studio.id || !window.confirm(`Delete the studio "${studioName(studio)}"? This can't be undone.`)) return;
+      await deleteStudio(studio.id);
+      await open("default");
+    }, "The studio could not be deleted.");
+
   async function save() {
     if (!studio) return;
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
-      setStudio(await saveStudio(studio));
+      setStudio(await saveStudio(studio, { studio: studio.id }));
+      setAll((await listStudios()).studios);
       setMessage("Saved.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Settings could not be saved.");
@@ -68,7 +111,7 @@ function StudioSettings() {
     if (!file) return;
     setError(null);
     try {
-      const updated = await uploadLogo(file);
+      const updated = await uploadLogo(file, studio!.id);
       setStudio({ ...studio!, has_logo: updated.has_logo, logo_url: updated.logo_url });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "The logo could not be uploaded.");
@@ -76,7 +119,7 @@ function StudioSettings() {
   }
 
   async function removeLogo() {
-    const updated = await deleteLogo();
+    const updated = await deleteLogo(studio!.id);
     setStudio({ ...studio!, has_logo: updated.has_logo, logo_url: updated.logo_url });
   }
 
@@ -89,6 +132,36 @@ function StudioSettings() {
         <p className="masthead__line">Studio settings</p>
         <AccountBar current="studio" />
       </header>
+
+      <div className="project-bar">
+        <label>
+          Studio{" "}
+          <select className="field__input project-bar__select" value={studio.id} onChange={(e) => open(e.target.value)}>
+            {all.map((s) => (
+              <option key={s.id} value={s.id}>
+                {studioName(s)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <input
+          className="field__input project-bar__select"
+          placeholder="New studio name"
+          aria-label="New studio name"
+          value={newName}
+          maxLength={60}
+          onChange={(e) => setNewName(e.target.value)}
+        />
+        <button type="button" className="secondary" disabled={!newName.trim()} onClick={add}>
+          Create studio
+        </button>
+        {studio.id !== "default" && (
+          <button type="button" className="text-button" onClick={removeStudio}>
+            Delete this studio
+          </button>
+        )}
+        <span className="muted">Switching studios drops unsaved changes.</span>
+      </div>
 
       <div className="studio">
         <section className="controls">
@@ -121,6 +194,7 @@ function StudioSettings() {
                 </button>
               )}
             </div>
+            <Field label="Studio name (only you see this)" value={studio.label ?? ""} onChange={(v) => set("label", v)} />
             <Field label="Business name" value={studio.business_name} onChange={(v) => set("business_name", v)} />
             <Field label="Tagline" value={studio.tagline} onChange={(v) => set("tagline", v)} placeholder="Luxury event styling in Lagos" />
             <div className="field-pair">

@@ -526,7 +526,7 @@ def build_router(
             raise HTTPException(409, "Design at least two rooms first. A tour needs a design in each room it shows.")
         if len(sources) > TOUR_MAX_STOPS:
             raise HTTPException(400, f"A tour can hold {TOUR_MAX_STOPS} rooms. This plan has {len(sources)} with designs.")
-        studio = studio_for(user.id) if studio_for is not None else None
+        studio = studio_for(user.id, plan_id) if studio_for is not None else None
         brand = studio.business_name if studio and studio.business_name != "Your studio" else ""
         footer = f"{brand}  ·  Made with 9Gear Atelier" if brand else "Made with 9Gear Atelier"
         status = _tour_write(plan_id, status="queued", stops=sources)
@@ -563,7 +563,7 @@ def build_router(
         if not counts:
             raise HTTPException(409, "Place some furniture on the plan first, then build the quote.")
         items = [{"name": label, "category": room, "quantity": n} for (room, label), n in counts.items()]
-        quote = {"plan_id": plan_id, **draft_quote(items, studio_for(user.id)), "updated_at": time.time()}
+        quote = {"plan_id": plan_id, **draft_quote(items, studio_for(user.id, plan_id)), "updated_at": time.time()}
         path.write_text(json.dumps(quote, indent=2), encoding="utf-8")
         return quote
 
@@ -581,7 +581,7 @@ def build_router(
         _need_studio()
         _load_owned(plan_id, user)
         try:
-            quote = finalise_quote(data, studio_for(user.id).currency)
+            quote = finalise_quote(data, studio_for(user.id, plan_id).currency)
         except InvalidQuote as exc:
             raise HTTPException(422, str(exc)) from exc
         quote = {"plan_id": plan_id, **quote, "updated_at": time.time()}
@@ -645,11 +645,21 @@ def build_router(
         except (StyleNotFound, InvalidRoomType, InvalidPalette) as exc:
             raise HTTPException(422, str(exc)) from exc
 
+        reference = None
+        chosen = (record.get("placed_from") or {}).get(room_id)
+        if chosen:  # the room has a design in use: draw the top view from it, in its style
+            designs = [d for p in record.get("photos", []) for d in p.get("designs", [])]
+            used = next((d for d in designs if d.get("id") == chosen.get("design")), None)
+            if used:
+                path = (Path(storage_dir) / str(used.get("image_url", "")).removeprefix("/files/")).resolve()
+                if path.is_relative_to(Path(storage_dir).resolve()) and path.is_file():
+                    reference = load_image(path.read_bytes())
+
         cost = accounts.COSTS[TOPDOWN_KEY]
         ref = f"{plan_id}:{room_id}"
         charge(user, cost, TOPDOWN_KEY, ref)
         try:
-            result = await run_in_threadpool(style_room, layout, room_id, mode, style, image_router, palette, colours)
+            result = await run_in_threadpool(style_room, layout, room_id, mode, style, image_router, palette, colours, reference)
         except Exception as exc:
             accounts.credit(user.id, cost, "refund", ref)
             if isinstance(exc, AllProvidersFailed):
@@ -662,6 +672,7 @@ def build_router(
         result.image.convert("RGB").save(styled, format="PNG")
         base = f"/files/floorplans/{plan_id}"
         return {
+            "from_design": reference is not None,
             "sketch_url": _stamped(f"{base}/sketch-{room_id}.png", sketch),
             "image_url": _stamped(f"{base}/render-{room_id}.png", styled),
             "provider": result.provider,

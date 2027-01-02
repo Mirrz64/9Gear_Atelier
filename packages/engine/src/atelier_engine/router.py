@@ -65,12 +65,12 @@ class ModelRouter:
     def names(self) -> list[str]:
         return [p.name for p in self.providers]
 
-    def edit(self, image: Image.Image, prompt: str) -> RouterResult:
+    def edit(self, image: Image.Image, prompt: str, reference: Image.Image | None = None) -> RouterResult:
         attempts: list[Attempt] = []
         for provider in self.providers:
             start = time.perf_counter()
             try:
-                out = provider.edit(image, prompt)
+                out = provider.edit(image, prompt) if reference is None else provider.edit(image, prompt, reference)
             except ProviderError as exc:
                 seconds = round(time.perf_counter() - start, 1)
                 attempts.append(Attempt(provider.name, False, seconds, str(exc)))

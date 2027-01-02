@@ -22,11 +22,14 @@ class OpenAIProvider:
         self.model = model or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2")
         self._client = OpenAI(api_key=api_key)
 
-    def edit(self, image: Image.Image, prompt: str) -> Image.Image:
+    def edit(self, image: Image.Image, prompt: str, reference: Image.Image | None = None) -> Image.Image:
         try:
+            files = ("input.png", to_png_bytes(image), "image/png")
+            if reference is not None:
+                files = [files, ("reference.png", to_png_bytes(reference), "image/png")]
             resp = self._client.images.edit(
                 model=self.model,
-                image=("input.png", to_png_bytes(image), "image/png"),
+                image=files,
                 prompt=prompt,
                 size="auto",
             )

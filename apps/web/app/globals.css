@@ -2331,3 +2331,23 @@ select.field__input {
 /* "Take a photo" buttons only make sense on phones and tablets */
 .camera-only { display: none; }
 @media (pointer: coarse) { .camera-only { display: inline-flex; } .field.camera-only { display: grid; } }
+
+/* studios and projects */
+
+.project-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.project-bar__select {
+  width: auto;
+  max-width: 100%;
+}
+
+.project-bar a.primary,
+.project-bar a.secondary {
+  text-decoration: none;
+}
