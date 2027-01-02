@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "@/lib/account";
 import { AccountBar } from "@/components/AccountBar";
@@ -229,6 +230,12 @@ function Designer() {
               onFile={changeFile}
               onReject={setError}
             />
+            <p className="field__help">
+              Have a floor plan?{" "}
+              <Link href="/floorplans" className="inline-link">
+                Start from your floor plan (preview)
+              </Link>
+            </p>
           </div>
 
           <div className="group">

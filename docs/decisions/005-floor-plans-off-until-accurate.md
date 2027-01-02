@@ -1,6 +1,7 @@
 # 005: Floor plans stay off until they are accurate enough
 
-Status: Accepted
+Status: Superseded on 2 January 2027. Floor plans are always on, labelled "preview", and the on/off settings are gone.
+The accuracy bar below still applies before dropping the "preview" label.
 Date: 2026-10-29
 
 ## Decision

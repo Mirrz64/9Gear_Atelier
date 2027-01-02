@@ -931,6 +931,8 @@ input {
 }
 
 .swatches {
+  /* Rows keep their full height; without this the scroll box squashes the cards and hides their names. */
+  grid-auto-rows: max-content;
   max-height: 520px;
   overflow-y: auto;
   padding: 2px;
