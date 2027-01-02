@@ -18,6 +18,9 @@ export function ProposalFeedback({ designId, proposal }: { designId: string; pro
   const [name, setName] = useState("");
   const [text, setText] = useState("");
   const [note, setNote] = useState("");
+  const [agree, setAgree] = useState(false);
+  const [signed, setSigned] = useState(proposal.contract.signed);
+  const toSign = proposal.contract.fingerprint;
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -58,7 +61,12 @@ export function ProposalFeedback({ designId, proposal }: { designId: string; pro
 
   async function approve(e: FormEvent) {
     e.preventDefault();
-    await run("approve", () => approveDesign(designId, name, note), "Thank you. Your approval was sent to the designer.");
+    const ok = await run(
+      "approve",
+      () => approveDesign(designId, name, note, agree, toSign),
+      toSign ? "Thank you. You have signed, and the designer has your approval." : "Thank you. Your approval was sent to the designer.",
+    );
+    if (ok && toSign) setSigned(true);
   }
 
   const approved = feedback.approval;
@@ -92,6 +100,14 @@ export function ProposalFeedback({ designId, proposal }: { designId: string; pro
         </div>
       )}
 
+      {signed && (
+        <p>
+          <Link href={`/proposal/${designId}/agreement`} className="text-button" target="_blank">
+            View the signed agreement
+          </Link>
+        </p>
+      )}
+
       {approved ? (
         <p className="notice" role="status">
           Approved by {approved.name} on {when(approved.at)}.{approved.note ? ` “${approved.note}”` : ""}
@@ -114,15 +130,24 @@ export function ProposalFeedback({ designId, proposal }: { designId: string; pro
           <form onSubmit={approve} className="feedback-form">
             <h3>Approve {thisVariant ? `option ${thisVariant}` : "this design"}</h3>
             <label className="field">
-              <span className="field__label">Your name</span>
+              <span className="field__label">{toSign ? "Your full name (this is your signature)" : "Your name"}</span>
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="name" />
             </label>
             <label className="field">
               <span className="field__label">A note for the designer (optional)</span>
               <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
             </label>
-            <button type="submit" className="primary" disabled={busy !== null || !name.trim()}>
-              {busy === "approve" ? "Sending…" : "Approve this design"}
+            {toSign && (
+              <>
+                {proposal.studio.terms && <p className="proposal__terms">{proposal.studio.terms}</p>}
+                <label>
+                  <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> I agree to the quote
+                  above{proposal.studio.terms ? " and these terms" : ""}, and typing my name counts as my signature.
+                </label>
+              </>
+            )}
+            <button type="submit" className="primary" disabled={busy !== null || !name.trim() || (!!toSign && !agree)}>
+              {busy === "approve" ? "Sending…" : toSign ? "Sign and approve" : "Approve this design"}
             </button>
           </form>
         )

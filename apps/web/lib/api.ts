@@ -446,6 +446,8 @@ export type Proposal = {
   /** The option a client approved, if any. */
   chosen: { id: string; variant: number | null; by: string } | null;
   feedback: Feedback;
+  /** `fingerprint` is set when there is a priced quote to sign; it ties a signature to what was on screen. */
+  contract: { fingerprint: string | null; signed: boolean };
   studio: Omit<Studio, "price_list">;
   design: Design;
   style_name: string;
@@ -482,8 +484,23 @@ export const getMyDesigns = () =>
 
 export const sendClientComment = (designId: string, name: string, text: string) =>
   call<{ feedback: Feedback }>(`/designs/${designId}/comments`, json("POST", { name, text }));
-export const approveDesign = (designId: string, name: string, note: string) =>
-  call<{ feedback: Feedback }>(`/designs/${designId}/approve`, json("POST", { name, note }));
+export const approveDesign = (designId: string, name: string, note: string, agree = false, fingerprint: string | null = null) =>
+  call<{ feedback: Feedback }>(`/designs/${designId}/approve`, json("POST", { name, note, agree, fingerprint }));
+
+export type Agreement = {
+  id: string;
+  name: string;
+  signed_at: number;
+  fingerprint: string;
+  withdrawn_at: number | null;
+  changed_since: boolean;
+  document: {
+    studio: { business_name: string; email: string; phone: string };
+    terms: string;
+    quote: Omit<Quote, "design_id">;
+  };
+};
+export const getAgreement = (designId: string) => call<Agreement>(`/designs/${designId}/agreement`);
 /** Designer only. Opening it marks the client's comments as read. */
 export const getFeedback = (designId: string) => call<Feedback>(`/designs/${designId}/feedback`);
 export const replyToClient = (designId: string, text: string) => call<Feedback>(`/designs/${designId}/feedback/reply`, json("POST", { text }));

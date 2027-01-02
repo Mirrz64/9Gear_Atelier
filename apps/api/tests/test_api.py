@@ -697,3 +697,35 @@ def test_versions_lists_the_options_and_changes_made_from_one_photo(client):
     assert ids == [v["id"] for v in sorted(versions, key=lambda v: v["created_at"])]
     other = TestClient(app, headers=auth("someone-else", "else@example.com"))
     assert other.get(f"/designs/{one['id']}/versions").status_code == 404
+
+
+def test_signing_a_proposal_keeps_an_exact_copy(client):
+    from app.main import get_analyst
+    c, _ = client
+    app.dependency_overrides[get_analyst] = lambda: FakeAnalyst()
+    c.put("/studio", json={"currency": "GBP", "terms": "Half now.", "price_list": [
+        {"name": "Upholstered bed", "price": 800, "cost": 500, "supplier": "Secret Beds"}]})
+    design = first(post(c))
+    url = f"/designs/{design['id']}"
+    c.post(f"{url}/items")
+    quote = c.post(f"{url}/quote").json()
+    assert c.get(f"{url}/agreement").status_code == 404
+    seen = c.get(f"{url}/proposal").json()["contract"]["fingerprint"]
+
+    assert c.post(f"{url}/approve", json={"name": "Ada"}).status_code == 422  # no agreement ticked
+    quote["lines"][0]["unit_price"] = 900
+    c.put(f"{url}/quote", json=quote)
+    stale = {"name": "Ada", "agree": True, "fingerprint": seen}
+    assert c.post(f"{url}/approve", json=stale).status_code == 409  # price changed under the client
+    fresh = c.get(f"{url}/proposal").json()["contract"]["fingerprint"]
+    assert c.post(f"{url}/approve", json={**stale, "fingerprint": fresh}).status_code == 200
+
+    quote["lines"][0]["unit_price"] = 1000
+    c.put(f"{url}/quote", json=quote)
+    copy = c.get(f"{url}/agreement")
+    assert copy.json()["document"]["quote"]["lines"][0]["unit_price"] == 900
+    assert copy.json()["changed_since"] and copy.json()["document"]["terms"] == "Half now."
+    assert "unit_cost" not in copy.text and "Secret Beds" not in copy.text
+
+    c.post(f"{url}/feedback/reopen")
+    assert c.get(f"{url}/agreement").json()["withdrawn_at"]  # kept, marked as withdrawn

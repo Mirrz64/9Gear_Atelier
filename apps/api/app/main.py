@@ -34,7 +34,7 @@ from atelier_engine import (
 )
 from atelier_engine.colours import colour_name
 
-from app import accounts, feedback
+from app import accounts, contracts, feedback
 from app.ratelimit import limiter
 from app.auth import User, current_user
 from atelier_engine.providers import FalVideoProvider, OpenAIAnalyst
@@ -598,7 +598,14 @@ def proposal(design_id: str):
             chosen = {"id": other["id"], "variant": other.get("variant"), "by": approval["name"]}
     if len(options) < 2:
         options = []
+    doc = contracts.document(design_id, read("quote.json"), _studio_body(owner_id))
+    signed = contracts.history(folder)
     return {
+        # What an approval would sign now, and whether a signed agreement exists.
+        "contract": {
+            "fingerprint": contracts.fingerprint(doc) if doc else None,
+            "signed": bool(signed),
+        },
         "options": options,
         "chosen": chosen,
         "feedback": feedback.load(folder),
@@ -641,11 +648,41 @@ def client_approve(design_id: str, request: Request, data: dict = Body(...)):
     for sibling in accounts.batch_designs(record.get("batch_id") or "", record.get("owner_id", "")):
         if sibling["id"] != design_id and feedback.load(STORAGE_DIR / sibling["id"])["approval"]:
             raise HTTPException(409, "Another option from this set has already been approved. Ask the designer to reopen it.")
+    folder = STORAGE_DIR / design_id
+    quote_file = folder / "quote.json"
+    quote = json.loads(quote_file.read_text(encoding="utf-8")) if quote_file.exists() else None
+    doc = contracts.document(design_id, quote, _studio_body(record.get("owner_id", "")))
+    if doc:  # a priced quote is signed, not just approved, and only the version the client was shown
+        if data.get("agree") is not True:
+            raise HTTPException(422, "Tick the box to agree to the quote and terms.")
+        if data.get("fingerprint") != contracts.fingerprint(doc):
+            raise HTTPException(409, "This proposal has changed since you opened it. Reload the page and check it again.")
     try:
-        approval = feedback.approve(STORAGE_DIR / design_id, data.get("name"), data.get("note"))
+        approval = feedback.approve(folder, data.get("name"), data.get("note"))
     except feedback.FeedbackError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
+    if doc:
+        try:
+            contracts.sign(folder, doc, approval["name"])
+        except (OSError, ValueError):
+            feedback.reopen(folder)  # never leave an approval without its signed copy
+            raise
     return {"approval": approval, "feedback": feedback.load(STORAGE_DIR / design_id)}
+
+
+@app.get("/designs/{design_id}/agreement")
+def signed_agreement(design_id: str):
+    """The latest signed copy, public like the proposal, so the client can keep it too."""
+    record = _load_record(design_id)
+    folder = STORAGE_DIR / design_id
+    records = contracts.history(folder)
+    if not records:
+        raise HTTPException(404, "Nothing has been signed yet.")
+    quote_file = folder / "quote.json"
+    quote = json.loads(quote_file.read_text(encoding="utf-8")) if quote_file.exists() else None
+    now = contracts.document(design_id, quote, _studio_body(record.get("owner_id", "")))
+    latest = records[-1]
+    return {**latest, "changed_since": not now or contracts.fingerprint(now) != latest["fingerprint"]}
 
 
 @app.get("/designs/{design_id}/feedback")
@@ -672,6 +709,7 @@ def reply_to_client(design_id: str, data: dict = Body(...), user: User = Depends
 def reopen_approval(design_id: str, user: User = Depends(signed_in)):
     """Take an approval back, so the client can choose again."""
     _load_owned(design_id, user)
+    contracts.withdraw(STORAGE_DIR / design_id)
     feedback.reopen(STORAGE_DIR / design_id)
     return feedback.load(STORAGE_DIR / design_id)
 
@@ -934,7 +972,8 @@ def export_my_data(user: User = Depends(own_signed_in)):
     body = accounts.export_user(user.id)
     body["exported_at"] = time.time()
     body["design_records"] = [
-        {**{k: v for k, v in record.items() if k not in ("owner_id", "prompt")}, "quote": _read_json(folder / "quote.json")}
+        {**{k: v for k, v in record.items() if k not in ("owner_id", "prompt")}, "quote": _read_json(folder / "quote.json"),
+         "signed_agreements": contracts.history(folder)}
         for folder, record in designs
     ]
     body["floor_plans"] = [
